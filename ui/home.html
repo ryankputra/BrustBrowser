@@ -1,0 +1,166 @@
+﻿<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brust</title>
+<style>
+  :root{--bg:#141417;--bg2:#1e1f24;--card:#23242a;--card2:#2a2c33;--line:#34363d;--text:#f3f4f6;--muted:#a7adb7;--accent:#fb542b;--accent2:#ff7a45;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%;background:radial-gradient(1000px 420px at 50% -8%, #3a1f18 0%, transparent 62%),var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  body{overflow-x:hidden}
+  .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 18px 24px;animation:fadeIn .35s ease;position:relative}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+  .glow{position:absolute;top:8%;left:50%;width:min(520px,90vw);height:220px;transform:translateX(-50%);background:radial-gradient(circle at 50% 50%, rgba(251,84,43,.22), transparent 68%);filter:blur(10px);pointer-events:none;transition:transform .2s ease}
+  .top{width:min(720px,100%);display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;color:var(--muted);font-size:13px;gap:12px}
+  .clock{font-variant-numeric:tabular-nums;color:#d7dbe2}
+  .brand{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+  .logo{width:64px;height:64px;flex:0 0 auto;filter:drop-shadow(0 10px 24px rgba(251,84,43,.28));transition:transform .2s ease}
+  .brand:hover .logo{transform:rotate(-6deg) scale(1.03)}
+  h1{margin:0;font-size:44px;letter-spacing:.3px}
+  h1 span{color:var(--accent)}
+  .tag{margin:0 0 24px;color:var(--muted);font-size:16px;text-align:center;max-width:560px}
+  .search{width:min(720px,100%);display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.22);transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+  .search:focus-within{border-color:#6a6f7a;box-shadow:0 0 0 3px rgba(251,84,43,.14),0 10px 30px rgba(0,0,0,.24);transform:translateY(-1px)}
+  .sicon{color:var(--muted);display:grid;place-items:center;padding:0 6px}
+  .sicon svg{width:18px;height:18px;display:block}
+  #q{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:16px system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;padding:10px 4px}
+  #q::placeholder{color:#8e949d}
+  .iconbtn{border:0;background:transparent;color:#9aa0aa;width:36px;height:36px;border-radius:10px;display:none;place-items:center;cursor:pointer}
+  .iconbtn:hover{background:#2b2d34;color:#fff}
+  .iconbtn.show{display:grid}
+  .go{border:0;background:var(--accent);color:#fff;font-weight:700;padding:12px 18px;border-radius:12px;cursor:pointer;font-size:14px;transition:filter .15s ease,transform .12s ease,box-shadow .15s ease;min-width:72px}
+  .go:hover{filter:brightness(1.06);box-shadow:0 6px 18px rgba(251,84,43,.25)}
+  .go:active{transform:translateY(1px)}
+  .chips{width:min(720px,100%);margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .chip{border:1px solid var(--line);background:#1d1f25;color:#d6dae1;padding:8px 12px;border-radius:999px;font-size:12px;cursor:pointer;transition:.16s ease}
+  .chip:hover,.chip:focus-visible{background:#2a2d35;border-color:#555a66;transform:translateY(-1px);outline:none}
+  .quick{width:min(720px,100%);margin-top:22px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .q{display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 10px;background:rgba(35,36,42,.75);border:1px solid var(--line);border-radius:14px;color:var(--text);text-decoration:none;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease;min-height:108px}
+  .q:hover,.q:focus-visible{background:var(--card2);border-color:#4a4f59;transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.18);outline:none}
+  .q:active{transform:translateY(0)}
+  .qi{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#2f3138;color:var(--accent);font-weight:700;font-size:16px;transition:transform .18s ease,background .18s ease}
+  .q:hover .qi,.q:focus-visible .qi{transform:scale(1.06);background:#3a2a26}
+  .qi svg{width:20px;height:20px;display:block}
+  .ql{font-size:13px;color:var(--muted)}
+  .feat{width:min(720px,100%);margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  .pill{padding:8px 12px;border-radius:999px;background:#1f2026;border:1px solid var(--line);color:var(--muted);font-size:12px;display:flex;align-items:center;gap:8px}
+  .pill .pico{display:grid;place-items:center;color:var(--accent)}
+  .pill .pico svg{width:13px;height:13px;display:block}
+  .pill b{color:#e8eaee}
+  .footer{margin-top:30px;color:#8f959e;font-size:12px;letter-spacing:.2px;text-align:center}
+  .footer b{color:#d8dbe0}
+  .kbd{font-size:11px;color:#8f959e;margin-top:10px}
+  kbd{background:#25262c;border:1px solid #3a3d45;border-bottom-color:#2f3238;padding:1px 6px;border-radius:6px;font:11px/1.2 system-ui,sans-serif;color:#d8dbe0}
+  @media (max-width:640px){
+    .wrap{padding:22px 14px 20px;justify-content:flex-start;padding-top:38px}
+    h1{font-size:36px}.tag{font-size:15px;margin-bottom:20px}
+    .search{padding:8px 10px;border-radius:16px}
+    .go{padding:12px 14px;min-width:64px}
+    .quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .q{min-height:100px;padding:16px 8px}
+    .top{font-size:12px;margin-bottom:14px}
+  }
+  @media (max-width:420px){
+    .search{flex-wrap:wrap}
+    #q{min-width:0;flex-basis:calc(100% - 86px)}
+    .go{width:100%}
+    .brand{gap:10px}.logo{width:56px;height:56px}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+  <div class="wrap" id="wrap">
+    <div class="glow" id="glow"></div>
+    <div class="top"><div id="greet">Selamat datang</div><div class="clock" id="clock"></div></div>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff7a45"/><stop offset="100%" stop-color="#e63f1f"/></linearGradient></defs>
+        <rect x="3" y="3" width="26" height="26" rx="8" fill="url(#lg)"/>
+        <path d="M11 9.5h5.2c2.5 0 4.1 1.2 4.1 3.2 0 1.4-.7 2.4-2 2.9 1.7.4 2.7 1.6 2.7 3.3 0 2.4-1.8 3.8-4.7 3.8H11V9.5z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M13.2 11.7h2.8c1.2 0 1.9.6 1.9 1.5 0 1-.7 1.6-1.9 1.6h-2.8v-3.1zm0 5.1h3.2c1.4 0 2.1.7 2.1 1.8 0 1.2-.8 1.8-2.1 1.8h-3.2v-3.6z" fill="#fff" fill-opacity=".95"/>
+      </svg>
+      <h1>Brust<span>.</span></h1>
+    </div>
+    <p class="tag">Browser ringan, cepat, dan fokus. Cari apa saja dengan Google.</p>
+
+    <div class="search" role="search">
+      <span class="sicon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="3.8"/><path d="m10 10 3 3"/></svg></span>
+      <input id="q" placeholder="Cari di Google atau ketik alamat web" autocomplete="off" enterkeyhint="search" aria-label="Cari atau ketik alamat web">
+      <button class="iconbtn" id="clear" type="button" aria-label="Hapus teks"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 4 8 8M12 4 4 12"/></svg></button>
+      <button class="go" id="go" type="button">Cari</button>
+    </div>
+
+    <div class="chips" aria-label="Saran cepat">
+      <button class="chip" data-q="berita hari ini" type="button">Berita hari ini</button>
+      <button class="chip" data-q="cuaca hari ini" type="button">Cuaca</button>
+      <button class="chip" data-q="youtube trending" type="button">YouTube trending</button>
+      <button class="chip" data-url="https://translate.google.com/" type="button">Translate</button>
+    </div>
+
+    <div class="quick" aria-label="Situs cepat">
+      <button class="q" data-url="https://www.google.com/" type="button"><div class="qi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M2.5 8h11"/><path d="M3.4 5.5h9.2M3.4 10.5h9.2"/></svg></div><div class="ql">Google</div></button>
+      <button class="q" data-url="https://www.youtube.com/" type="button"><div class="qi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="11" height="8" rx="2.5"/><path d="m7 6.5 2.8 1.5L7 9.5z" fill="currentColor" stroke="none"/></svg></div><div class="ql">YouTube</div></button>
+      <button class="q" data-url="https://github.com/" type="button"><div class="qi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.5c-2.5.8-2.5-1.2-3.5-1.5M9.5 13.5v-2.2c0-.6.1-.9-.3-1.3 1.8-.2 3.8-.9 3.8-4 0-.9-.3-1.6-.9-2.2.3-.8.2-1.6 0-2.2 0 0-.7-.2-2.3.9a7.7 7.7 0 0 0-4 0C4.2 1.1 3.5 1.3 3.5 1.3c-.2.6-.3 1.4 0 2.2-.6.6-.9 1.3-.9 2.2 0 3.1 2 3.8 3.8 4-.4.4-.4.8-.3 1.3V13.5"/></svg></div><div class="ql">GitHub</div></button>
+      <button class="q" data-url="https://mail.google.com/" type="button"><div class="qi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10v7H3z"/><path d="m3 5 5 4 5-4"/></svg></div><div class="ql">Gmail</div></button>
+    </div>
+
+    <div class="feat">
+      <div class="pill"><span class="pico" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 12.5 3.8V7c0 3-1.9 5.3-4.5 6.5C5.4 12.3 3.5 10 3.5 7V3.8L8 2z"/><path d="m6 8 1.5 1.5L10 6.8"/></svg></span><b>Shield</b> blokir iklan</div>
+      <div class="pill"><span class="pico" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 4.5 9h3L7 14l5-7H9l.5-5z"/></svg></span><b>Ringan</b> & cepat</div>
+      <div class="pill"><span class="pico" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="8" height="6" rx="1.5"/><path d="M5.8 7V5.5a2.2 2.2 0 1 1 4.4 0V7"/></svg></span><b>Privasi</b> data lokal</div>
+    </div>
+
+    <div class="kbd">Tekan <kbd>Enter</kbd> untuk mencari · <kbd>/</kbd> fokus ke kotak cari</div>
+    <div class="footer">powered by <b>RyStudio</b></div>
+  </div>
+
+<script>
+  const q = document.getElementById('q');
+  const clearBtn = document.getElementById('clear');
+  function nav(url){ window.location.href = url; }
+  function go(){
+    const v = (q.value||'').trim();
+    if(!v) { q.focus(); return; }
+    let url;
+    if(/^https?:\/\//i.test(v)) url = v;
+    else if(v.includes('.') && !v.includes(' ')) url = 'https://' + v;
+    else url = 'https://www.google.com/search?q=' + encodeURIComponent(v);
+    nav(url);
+  }
+  function syncClear(){ clearBtn.classList.toggle('show', q.value.trim().length > 0); }
+  document.getElementById('go').addEventListener('click', go);
+  q.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
+  q.addEventListener('input', syncClear);
+  clearBtn.addEventListener('click', ()=>{ q.value=''; syncClear(); q.focus(); });
+  document.querySelectorAll('[data-url]').forEach(el=>{
+    el.addEventListener('click', ()=> nav(el.dataset.url));
+  });
+  document.querySelectorAll('[data-q]').forEach(el=>{
+    el.addEventListener('click', ()=>{ q.value = el.dataset.q; syncClear(); go(); });
+  });
+  document.addEventListener('keydown', e=>{
+    if(e.key==='/' && document.activeElement !== q){ e.preventDefault(); q.focus(); }
+  });
+  function tick(){
+    const d = new Date();
+    const h = d.getHours();
+    document.getElementById('greet').textContent = h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam';
+    document.getElementById('clock').textContent = d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+  }
+  tick(); setInterval(tick, 15000);
+  const glow = document.getElementById('glow');
+  const wrap = document.getElementById('wrap');
+  if(window.matchMedia('(pointer:fine)').matches){
+    wrap.addEventListener('pointermove', e=>{
+      const r = wrap.getBoundingClientRect();
+      const x = (e.clientX - r.left)/r.width - .5;
+      const y = (e.clientY - r.top)/r.height - .5;
+      glow.style.transform = `translateX(calc(-50% + ${x*24}px)) translateY(${y*18}px)`;
+    });
+  }
+  syncClear();
+</script>
+</body>
+</html>

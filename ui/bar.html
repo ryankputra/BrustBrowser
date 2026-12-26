@@ -1,0 +1,921 @@
+﻿<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Brust Bar</title>
+  <style>
+    :root{--bg:#1b1b1f;--bg2:#242428;--bg3:#2f2f35;--text:#f2f2f3;--muted:#b7b7bf;--accent:#fb542b;--line:#3a3a42;--panel:#2b2b30;}
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.2 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+    .wrap{height:100%;display:flex;flex-direction:column}
+    .tabs{height:38px;display:flex;align-items:end;gap:6px;padding:6px 10px 0;background:#141417;border-bottom:1px solid var(--line)}
+    .tab{max-width:220px;min-width:90px;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg2);color:var(--muted);border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;user-select:none;cursor:pointer;transition:background .18s ease,color .18s ease,opacity .18s ease,transform .18s ease;animation:tabIn .18s ease}
+    @keyframes tabIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+    .tab.active{background:var(--bg);color:var(--text);box-shadow:0 -1px 0 var(--bg)}
+    .tab:hover{background:#2a2a2f;color:var(--text)}
+    .tab.closing{opacity:0;transform:translateY(6px)}
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 auto}
+    .tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+    .tab-close{width:18px;height:18px;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;line-height:1}
+    .tab-close:hover{background:#3a2a28;color:#fff}
+    .tab-close svg{width:12px;height:12px;display:block}
+    .newtab{width:28px;height:28px;margin-bottom:4px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:8px;cursor:pointer;display:grid;place-items:center;transition:background .15s ease,color .15s ease,transform .12s ease}
+    .newtab:hover{background:var(--bg2);color:var(--text)}
+    .newtab:active{transform:scale(.96)}
+    .newtab svg{width:14px;height:14px;display:block}
+    .spacer{flex:1}
+    .brand{font-weight:700;letter-spacing:.2px;color:var(--muted);padding:0 6px 8px 0;font-size:12px;display:flex;align-items:center;gap:7px}
+    .brand b{color:var(--accent)}
+    .logo{width:18px;height:18px;display:block;flex:0 0 auto}
+    .nav{height:50px;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg);border-bottom:1px solid var(--line);position:relative}
+    .btn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;transition:background .15s ease,color .15s ease,transform .12s ease}
+    .btn:hover{background:var(--bg3);color:var(--text)}
+    .btn:active{transform:translateY(1px)}
+    .btn svg{width:16px;height:16px;display:block}
+    .shield{display:flex;align-items:center;gap:7px;padding:0 10px;height:32px;border-radius:16px;background:#2a1f1d;color:#ffb4a6;border:1px solid #4a2d28;font-size:12px;white-space:nowrap;cursor:pointer;transition:background .18s ease,color .18s ease,border-color .18s ease}
+    .shield.off{background:#2a2a2e;color:#888;border-color:#444}
+    .shield .ico{display:grid;place-items:center;color:var(--accent)}
+    .shield.off .ico{color:#777}
+    .shield .ico svg{width:14px;height:14px;display:block}
+    .addr-wrap{flex:1;display:flex;align-items:center;gap:8px;height:36px;background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:0 12px;min-width:120px;transition:border-color .18s ease,box-shadow .18s ease}
+    .addr-wrap:focus-within{border-color:#6b6b77;box-shadow:0 0 0 2px rgba(251,84,43,.15)}
+    .lock{color:#7ee787;font-size:12px;user-select:none;display:grid;place-items:center;width:16px;height:16px}
+    .lock svg{width:14px;height:14px;display:block}
+    #addr{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:13px system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+    #addr::placeholder{color:#8a8a93}
+    .go{height:28px;padding:0 10px;border:0;border-radius:8px;background:var(--accent);color:white;font-weight:600;cursor:pointer;transition:filter .15s ease,transform .12s ease}
+    .go:hover{filter:brightness(1.06)}
+    .go:active{transform:translateY(1px)}
+    /* loading bar */
+    .loadbar{position:absolute;left:0;right:0;bottom:-1px;height:2px;overflow:hidden;opacity:0;transition:opacity .2s ease;pointer-events:none}
+    .loadbar.on{opacity:1}
+    .loadbar .fill{height:100%;width:35%;background:linear-gradient(90deg,transparent, #ff8a5c, var(--accent), #ff8a5c, transparent);border-radius:2px;animation:loadslide 1s ease-in-out infinite}
+    @keyframes loadslide{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
+    /* menu */
+    .menu-btn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;transition:background .15s ease,color .15s ease}
+    .menu-btn:hover{background:var(--bg3);color:var(--text)}
+    .menu-btn svg{width:16px;height:16px;display:block}
+    .backdrop{position:fixed;top:88px;left:0;right:0;bottom:0;background:transparent;display:none;z-index:50}
+    .backdrop.show{display:block}
+    .menu{position:fixed;top:86px;right:10px;width:320px;max-height:calc(100vh - 100px);overflow:auto;background:var(--panel);border:1px solid #444;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:6px 0;z-index:60;display:none;transform-origin:top right}
+    .menu.show{display:block;animation:menuIn .16s ease}
+    @keyframes menuIn{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+    .menu .mi{display:flex;align-items:center;gap:12px;padding:9px 14px;cursor:pointer;color:#eee;font-size:13px;transition:background .12s ease}
+    .menu .mi:hover{background:#3a3a40}
+    .menu .mi .ic{width:18px;height:18px;display:grid;place-items:center;color:#d6d6db;flex:0 0 18px}
+    .menu .mi .ic svg{width:16px;height:16px;display:block}
+    .menu .mi .lbl{flex:1}
+    .menu .mi .kbd{color:#9a9aa2;font-size:12px;margin-left:10px}
+    .menu .sep{height:1px;background:#444;margin:6px 0}
+    .menu .zoomrow{display:flex;align-items:center;gap:10px;padding:8px 14px}
+    .menu .zoomrow .zlbl{flex:1;display:flex;align-items:center;gap:12px;color:#eee}
+    .menu .zoomrow .zlbl .ic{width:18px;height:18px;display:grid;place-items:center;color:#d6d6db}
+    .menu .zoomrow .zlbl .ic svg{width:16px;height:16px;display:block}
+    .menu .zctrl{display:flex;align-items:center;gap:8px;background:#1f1f23;border:1px solid #4a4a52;border-radius:18px;padding:2px 6px}
+    .menu .zbtn{width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#eee;cursor:pointer;font-size:16px;display:grid;place-items:center;transition:background .12s ease}
+    .menu .zbtn:hover{background:#3a3a40}
+    .menu .zval{min-width:46px;text-align:center;color:#eee;font-size:12px}
+    .menu .badge{font-size:10px;padding:2px 6px;border-radius:10px;background:#3a2a1f;color:#ffb38a;border:1px solid #5a3a28;margin-left:auto;transition:all .18s ease}
+    .menu .foot{padding:10px 14px 8px;color:#9a9aa2;font-size:11px;display:flex;align-items:center;gap:8px}
+    .menu .foot .branddot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+    /* settings/about modal */
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:80;align-items:flex-start;justify-content:center;padding-top:70px}
+    .modal.show{display:flex}
+    .card{width:min(560px,calc(100vw - 28px));max-height:calc(100vh - 100px);overflow:auto;background:#2b2b30;border:1px solid #4a4a52;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.5);animation:cardIn .18s ease}
+    @keyframes cardIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+    .card-h{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #444}
+    .card-h h3{margin:0;font-size:15px;color:#fff;display:flex;align-items:center;gap:10px}
+    .card-h h3 .hic{width:18px;height:18px;display:grid;place-items:center;color:var(--accent)}
+    .card-h h3 .hic svg{width:18px;height:18px;display:block}
+    .card-b{padding:10px 16px 16px}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid #3a3a40}
+    .row:last-child{border-bottom:0}
+    .row .rt{display:flex;flex-direction:column;gap:3px}
+    .row .rt .t{color:#eee;font-size:13px}
+    .row .rt .d{color:#a6a6ae;font-size:11px}
+    .toggle{width:40px;height:22px;background:#555;border-radius:11px;position:relative;cursor:pointer;flex:0 0 auto;border:0;transition:background .18s ease}
+    .toggle.on{background:var(--accent)}
+    .toggle::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;background:#fff;border-radius:50%;transition:all .18s ease}
+    .toggle.on::after{left:21px}
+    .sel{background:#1f1f23;color:#eee;border:1px solid #4a4a52;border-radius:8px;padding:7px 10px;font-size:12px}
+    .about-hero{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 10px 8px;text-align:center}
+    .about-logo{width:72px;height:72px}
+    .about-name{font-size:22px;font-weight:800;color:#fff}.about-name b{color:var(--accent)}
+    .about-ver{color:#a6a6ae;font-size:12px}
+    .about-powered{margin-top:8px;padding:8px 14px;background:#1f1f23;border:1px solid #3f3f46;border-radius:20px;color:#ffb38a;font-size:12px;font-weight:600}
+    .about-desc{color:#cfcfd5;font-size:12px;line-height:1.6;padding:8px 6px;text-align:center}
+    .toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%) translateY(8px);background:#3a3a40;color:#fff;padding:9px 14px;border-radius:8px;border:1px solid #555;font-size:12px;box-shadow:0 8px 20px rgba(0,0,0,.35);z-index:90;opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;max-width:80vw}
+    .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+    .list-item{display:flex;align-items:center;gap:10px;padding:10px 10px;border:1px solid #3a3a40;border-radius:10px;background:#232327;cursor:pointer;transition:background .12s ease,border-color .12s ease}
+    .list-item:hover{background:#2d2d33;border-color:#4a4a52}
+    .list-item .li-main{flex:1;min-width:0}
+    .list-item .li-title{color:#eee;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .list-item .li-url{color:#9a9aa2;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+    .list-item .li-act{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:#aaa;cursor:pointer;display:grid;place-items:center}
+    .list-item .li-act:hover{background:#3a2a28;color:#fff}
+    .list-item .li-act svg{width:14px;height:14px;display:block}
+    .empty{color:#9a9aa2;font-size:12px;padding:18px 6px;text-align:center}
+    .dl-item{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #3a3a40;border-radius:10px;background:#232327}
+    .dl-main{flex:1;min-width:0}
+    .dl-name{color:#eee;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .dl-meta{color:#9a9aa2;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+    .dl-bar{height:4px;border-radius:2px;background:#3a3a42;margin-top:6px;overflow:hidden}
+    .dl-fill{height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .25s ease}
+    .dl-fill.indet{width:35%;animation:loadslide 1.1s ease-in-out infinite}
+    .dl-btn{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:#aaa;cursor:pointer;display:grid;place-items:center;flex:0 0 auto}
+    .dl-btn:hover{background:#3a3a40;color:#fff}
+    .dl-btn svg{width:14px;height:14px;display:block}
+    .findbar{display:none;align-items:center;gap:8px;padding:6px 10px;background:#1a1a1e;border-bottom:1px solid var(--line)}
+    .findbar.show{display:flex}
+    .findbar input{flex:1;min-width:0;background:#242428;color:#eee;border:1px solid #444;border-radius:8px;padding:8px 10px;font-size:12px;outline:none}
+    .findbar .fbtn{height:30px;padding:0 10px;border:0;border-radius:8px;background:#333;color:#eee;cursor:pointer;font-size:12px}
+    .findbar .fbtn:hover{background:#3f3f46}
+    .update-banner{display:none;align-items:center;gap:10px;padding:8px 12px;background:linear-gradient(90deg,#3a2418,#2a1f1b);border-bottom:1px solid #5a3a28;color:#ffd8c8;font-size:12px}
+    .update-banner.show{display:flex}
+    .update-banner .ut{flex:1;min-width:0}
+    .update-banner .ut b{color:#fff}
+    .update-banner .ubtn{height:28px;padding:0 12px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-weight:700;cursor:pointer;font-size:12px}
+    .update-banner .ubtn:hover{filter:brightness(1.06)}
+    .update-banner .uclose{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:#d8b8a8;cursor:pointer;display:grid;place-items:center}
+    .update-banner .uclose:hover{background:rgba(255,255,255,.08);color:#fff}
+    body.private .nav{border-bottom-color:#7a4bd8}
+    body.private .dot{background:#9a6bff}
+    body.private .brand b{color:#b08cff}
+    @media (max-width:700px){ .shield span.lbl{display:none} .tab{min-width:64px} .menu{width:290px} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="tabs">
+      <div id="tabs" style="display:flex;gap:6px;align-items:end;min-width:0"></div>
+      <button class="newtab" id="newtab" title="Tab baru" aria-label="Tab baru">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+      </button>
+      <div class="spacer"></div>
+      <div class="brand" title="Brust - Powered by RyStudio">
+        <svg class="logo" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ff7a45"/>
+              <stop offset="100%" stop-color="#e63f1f"/>
+            </linearGradient>
+          </defs>
+          <rect x="3" y="3" width="26" height="26" rx="8" fill="url(#g1)"/>
+          <path d="M11 9.5h5.2c2.5 0 4.1 1.2 4.1 3.2 0 1.4-.7 2.4-2 2.9 1.7.4 2.7 1.6 2.7 3.3 0 2.4-1.8 3.8-4.7 3.8H11V9.5z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M13.2 11.7h2.8c1.2 0 1.9.6 1.9 1.5 0 1-.7 1.6-1.9 1.6h-2.8v-3.1zm0 5.1h3.2c1.4 0 2.1.7 2.1 1.8 0 1.2-.8 1.8-2.1 1.8h-3.2v-3.6z" fill="#fff" fill-opacity=".95"/>
+        </svg>
+        <span><b>Brust</b></span>
+      </div>
+    </div>
+    <div class="nav">
+      <button class="btn" id="back" title="Mundur" aria-label="Mundur">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3 5.5 8l5 5"/></svg>
+      </button>
+      <button class="btn" id="forward" title="Maju" aria-label="Maju">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 3 5 5-5 5"/></svg>
+      </button>
+      <button class="btn" id="reload" title="Muat ulang" aria-label="Muat ulang">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.46-3.54"/><path d="M13 3.5V7H9.5"/></svg>
+      </button>
+      <button class="btn" id="home" title="Beranda" aria-label="Beranda">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.8 8 2.5l5.5 4.3"/><path d="M4.5 6.5v6h7v-6"/></svg>
+      </button>
+      <div class="addr-wrap">
+        <span class="lock" id="lock" title="Koneksi" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/></svg>
+        </span>
+        <input id="addr" spellcheck="false" placeholder="Cari Google atau ketik alamat" value="" />
+        <button class="go" id="go">Buka</button>
+      </div>
+      <div class="shield" id="shieldBtn" title="Pemblokir iklan/tracker">
+        <span class="ico" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 12.5 3.8V7c0 3-1.9 5.3-4.5 6.5C5.4 12.3 3.5 10 3.5 7V3.8L8 2z"/><path d="m6 8 1.5 1.5L10 6.8"/></svg>
+        </span>
+        <span class="lbl">Shield</span>
+      </div>
+      <button class="menu-btn" id="menuBtn" title="Pengaturan dan lainnya" aria-label="Menu">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h10"/></svg>
+      </button>
+      <div class="loadbar" id="loadbar"><div class="fill"></div></div>
+    </div>
+    <div class="findbar" id="findbar">
+      <input id="findInput" placeholder="Cari di halaman..." />
+      <button class="fbtn" id="findNext">Cari</button>
+      <button class="fbtn" id="findClose">Tutup</button>
+    </div>
+    <div class="update-banner" id="updateBanner">
+      <span class="ut" id="updateText">Pembaruan tersedia.</span>
+      <button class="ubtn" id="updateDownloadBtn">Download</button>
+      <button class="uclose" id="updateDismissBtn" title="Tutup" aria-label="Tutup">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <div class="menu" id="menu" role="menu" aria-label="Menu utama">
+    <div class="mi" data-act="newtab"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span><span class="lbl">Tab baru</span><span class="kbd">Ctrl+T</span></div>
+    <div class="mi" data-act="private"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5c2.5 0 4.7 1.7 5.8 3.5-1.1 1.8-3.3 3.5-5.8 3.5S3.3 7.8 2.2 6c1.1-1.8 3.3-3.5 5.8-3.5z"/><path d="M6.2 11.5 9.8 8"/></svg></span><span class="lbl">Mode pribadi</span><span class="kbd" id="privateBadge">Mati</span></div>
+    <div class="sep"></div>
+    <div class="zoomrow">
+      <div class="zlbl"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="3.5"/><path d="m9.7 9.7 2.8 2.8M5.5 7h3M7 5.5v3"/></svg></span><span>Zoom</span></div>
+      <div class="zctrl">
+        <button class="zbtn" id="zoomOut" title="Perkecil" aria-label="Perkecil">-</button>
+        <span class="zval" id="zoomVal">100%</span>
+        <button class="zbtn" id="zoomIn" title="Perbesar" aria-label="Perbesar">+</button>
+      </div>
+    </div>
+    <div class="sep"></div>
+    <div class="mi" data-act="bookmarks"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="m8 2.8 1.4 2.8 3.1.4-2.2 2.1.5 3.1L8 9.7l-2.8 1.5.5-3.1L3.5 6l3.1-.4L8 2.8z"/></svg></span><span class="lbl">Favorit</span><span class="kbd">Ctrl+B</span></div>
+    <div class="mi" data-act="history"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg></span><span class="lbl">Riwayat</span><span class="kbd">Ctrl+H</span></div>
+    <div class="mi" data-act="downloads"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5.5 7.2 8 9.7l2.5-2.5M3.5 12.5h9"/></svg></span><span class="lbl">Unduhan</span><span class="kbd">Ctrl+J</span></div>
+    <div class="mi" data-act="print"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5V2.5h7v3M4.5 10.5h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1"/><path d="M4.5 9h7v4.5h-7z"/></svg></span><span class="lbl">Cetak</span><span class="kbd">Ctrl+P</span></div>
+    <div class="mi" data-act="find"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="3.8"/><path d="m10 10 3 3"/></svg></span><span class="lbl">Cari di halaman</span><span class="kbd">Ctrl+F</span></div>
+    <div class="mi" data-act="inspect"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m6 4.5-3.5 3.5L6 11.5"/><path d="m10 4.5 3.5 3.5L10 11.5"/></svg></span><span class="lbl">Inspeksi elemen</span><span class="kbd">F12</span></div>
+    <div class="sep"></div>
+    <div class="mi" data-act="shield"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 12.5 3.8V7c0 3-1.9 5.3-4.5 6.5C5.4 12.3 3.5 10 3.5 7V3.8L8 2z"/><path d="m6 8 1.5 1.5L10 6.8"/></svg></span><span class="lbl">Shield iklan/tracker</span><span class="badge" id="shieldBadge">Aktif</span></div>
+    <div class="mi" data-act="memory"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 4.5 9h3L7 14l5-7H9l.5-5z"/></svg></span><span class="lbl">Mode hemat memori</span><span class="badge" id="memBadge">Aktif</span></div>
+    <div class="mi" data-act="clear"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.7 8h4.6l.7-8"/></svg></span><span class="lbl">Hapus data browsing</span></div>
+    <div class="sep"></div>
+    <div class="mi" data-act="settings"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2"/><path d="M8 2.2v1.2M8 12.6v1.2M2.2 8h1.2M12.6 8h1.2M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9"/></svg></span><span class="lbl">Setelan</span></div>
+    <div class="mi" data-act="about"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 7.5v3.5M8 5.2h.01"/></svg></span><span class="lbl">Tentang Brust</span></div>
+    <div class="sep"></div>
+    <div class="mi" data-act="exit"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5H4.5A1 1 0 0 0 3.5 4.5v7a1 1 0 0 0 1 1H6M9.5 10.5 12 8 9.5 5.5M12 8H6.5"/></svg></span><span class="lbl">Keluar</span></div>
+    <div class="foot"><span class="branddot"></span><span>Powered by <b>RyStudio</b></span></div>
+  </div>
+
+  <div class="modal" id="historyModal">
+    <div class="card">
+      <div class="card-h">
+        <h3><span class="hic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg></span> Riwayat</h3>
+        <button class="btn" id="closeHistory" title="Tutup" aria-label="Tutup"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>
+      </div>
+      <div class="card-b">
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <input id="historySearch" placeholder="Cari riwayat..." style="flex:1;background:#1f1f23;color:#eee;border:1px solid #4a4a52;border-radius:8px;padding:8px 10px;font-size:12px;outline:none">
+          <button class="go" id="clearHistoryBtn" style="background:#3a3a40;border:1px solid #555">Hapus semua</button>
+        </div>
+        <div id="historyList" style="display:flex;flex-direction:column;gap:4px;max-height:52vh;overflow:auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="bookmarksModal">
+    <div class="card">
+      <div class="card-h">
+        <h3><span class="hic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="m8 2.8 1.4 2.8 3.1.4-2.2 2.1.5 3.1L8 9.7l-2.8 1.5.5-3.1L3.5 6l3.1-.4L8 2.8z"/></svg></span> Favorit</h3>
+        <button class="btn" id="closeBookmarks" title="Tutup" aria-label="Tutup"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>
+      </div>
+      <div class="card-b">
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <button class="go" id="addBookmarkBtn">Tambah halaman ini</button>
+        </div>
+        <div id="bookmarksList" style="display:flex;flex-direction:column;gap:4px;max-height:52vh;overflow:auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="downloadsModal">
+    <div class="card">
+      <div class="card-h">
+        <h3><span class="hic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5.5 7.2 8 9.7l2.5-2.5M3.5 12.5h9"/></svg></span> Unduhan</h3>
+        <button class="btn" id="closeDownloads" title="Tutup" aria-label="Tutup"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>
+      </div>
+      <div class="card-b">
+        <div id="downloadsList" style="display:flex;flex-direction:column;gap:6px;max-height:48vh;overflow:auto;margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px">
+          <button class="go" id="openDownloadsBtn">Buka folder Unduhan</button>
+          <button class="go" id="clearDownloadsBtn" style="background:#3a3a40;border:1px solid #555">Bersihkan daftar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="settingsModal">
+    <div class="card">
+      <div class="card-h">
+        <h3><span class="hic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2"/><path d="M8 2.2v1.2M8 12.6v1.2M2.2 8h1.2M12.6 8h1.2M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9"/></svg></span> Setelan Brust</h3>
+        <button class="btn" id="closeSettings" title="Tutup" aria-label="Tutup">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg>
+        </button>
+      </div>
+      <div class="card-b">
+        <div class="row">
+          <div class="rt"><div class="t">Mesin pencarian default</div><div class="d">Pencarian dari address bar</div></div>
+          <select class="sel" id="setSearch"><option value="google" selected>Google</option></select>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Beranda</div><div class="d">Halaman saat tombol Home ditekan</div></div>
+          <select class="sel" id="setHome"><option value="google" selected>Google</option><option value="newtab">Halaman tab baru</option></select>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Shield iklan & tracker</div><div class="d">Blokir domain iklan/tracker umum</div></div>
+          <button class="toggle on" id="setShield" aria-pressed="true"></button>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Mode hemat memori</div><div class="d">Optimasi ringan untuk perangkat low-end</div></div>
+          <button class="toggle on" id="setMem" aria-pressed="true"></button>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Hapus data browsing</div><div class="d">Bersihkan cache/cookie sesi browsing</div></div>
+          <button class="go" id="setClear" style="background:#3a3a40;border:1px solid #555">Bersihkan</button>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Zoom default</div><div class="d">Ukuran tampilan halaman</div></div>
+          <div class="zctrl" style="background:#1f1f23;border:1px solid #4a4a52;border-radius:18px;padding:2px 6px;display:flex;align-items:center;gap:8px">
+            <button class="zbtn" id="setZoomOut">-</button>
+            <span class="zval" id="setZoomVal">100%</span>
+            <button class="zbtn" id="setZoomIn">+</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Pembaruan</div><div class="d" id="updateStatus">Cek versi terbaru Brust.</div></div>
+          <button class="go" id="checkUpdateBtn" style="background:#3a3a40;border:1px solid #555">Cek sekarang</button>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">URL manifest pembaruan</div><div class="d">Link JSON remote (opsional). Lokal: %LOCALAPPDATA%\BrustBrowser\update.json</div></div>
+          <input id="updateUrlInput" class="sel" placeholder="https://.../update.json" style="width:220px;max-width:46vw">
+        </div>
+        <div class="note" style="padding:12px 0 0;color:#9a9aa2;font-size:11px">Brust dibuat ringan dan cepat. Powered by RyStudio.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="aboutModal">
+    <div class="card">
+      <div class="card-h">
+        <h3><span class="hic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 7.5v3.5M8 5.2h.01"/></svg></span> Tentang Brust</h3>
+        <button class="btn" id="closeAbout" title="Tutup" aria-label="Tutup">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg>
+        </button>
+      </div>
+      <div class="card-b">
+        <div class="about-hero">
+          <svg class="about-logo" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#ff7a45"/>
+                <stop offset="100%" stop-color="#e63f1f"/>
+              </linearGradient>
+            </defs>
+            <rect x="3" y="3" width="26" height="26" rx="8" fill="url(#g2)"/>
+            <path d="M11 9.5h5.2c2.5 0 4.1 1.2 4.1 3.2 0 1.4-.7 2.4-2 2.9 1.7.4 2.7 1.6 2.7 3.3 0 2.4-1.8 3.8-4.7 3.8H11V9.5z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M13.2 11.7h2.8c1.2 0 1.9.6 1.9 1.5 0 1-.7 1.6-1.9 1.6h-2.8v-3.1zm0 5.1h3.2c1.4 0 2.1.7 2.1 1.8 0 1.2-.8 1.8-2.1 1.8h-3.2v-3.6z" fill="#fff" fill-opacity=".95"/>
+          </svg>
+          <div class="about-name"><b>Brust</b> Browser</div>
+          <div class="about-ver" id="aboutVer">Versi 0.1.0</div>
+          <div class="about-powered">Powered by RyStudio</div>
+        </div>
+        <div class="about-desc">
+          Browser ringan buatan Rust dengan tampilan gelap yang bersih. Fokus pada kecepatan, ukuran kecil, dan kenyamanan pakai.
+          <br><br>
+          <b>Fitur unggulan:</b> Shield blokir iklan/tracker, mode hemat memori, default Google Search, ukuran app kecil.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    function send(cmd) {
+      if (window.ipc && typeof window.ipc.postMessage === 'function') window.ipc.postMessage(cmd);
+    }
+    const addr = document.getElementById('addr');
+    const lock = document.getElementById('lock');
+    const tabsEl = document.getElementById('tabs');
+    const loadbar = document.getElementById('loadbar');
+    let tabs = [{url:'brust://home', title:'Beranda'}];
+    let active = 0;
+    let zoom = 100;
+    let shieldOn = true;
+    let memSaver = true;
+    let downloads = [];
+    let hydrated = false;
+    const APP_VERSION = '0.1.0';
+    let updateInfo = null;
+    const DEFAULT_UPDATE_URL = '';
+
+    function persistStore(name, value) {
+      if (!hydrated) return;
+      send('persist:' + name + ':' + JSON.stringify(value));
+    }
+    function getUpdateUrl() {
+      try { return (localStorage.getItem('brust_update_url') || DEFAULT_UPDATE_URL || '').trim(); } catch(e) { return DEFAULT_UPDATE_URL; }
+    }
+    function currentSettings() {
+      return {
+        zoom: zoom,
+        shield: !!shieldOn,
+        mem: !!memSaver,
+        home: (() => { try { return localStorage.getItem('brust_home') || 'google'; } catch(e) { return 'google'; } })(),
+        updateUrl: getUpdateUrl()
+      };
+    }
+    let privateMode = false;
+
+    const ICON_HOME = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.8 8 2.5l5.5 4.3"/><path d="M4.5 6.5v6h7v-6"/></svg>';
+    const ICON_LOCK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="8" height="6" rx="1.5"/><path d="M5.8 7V5.5a2.2 2.2 0 1 1 4.4 0V7"/></svg>';
+    const ICON_PLAIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M2.8 8h10.4"/></svg>';
+    const ICON_TRASH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.7 8h4.6l.7-8"/></svg>';
+
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+    }
+
+    function isHomeUrl(u) {
+      if (!u) return true;
+      const s = String(u);
+      return s === 'brust://home' || s === 'about:blank' || s.startsWith('data:text/html');
+    }
+    function setUrl(u) {
+      const home = isHomeUrl(u);
+      addr.value = home ? '' : (u || '');
+      const secure = (u || '').startsWith('https://');
+      lock.innerHTML = home ? ICON_HOME : (secure ? ICON_LOCK : ICON_PLAIN);
+      lock.style.color = home ? '#b7b7bf' : (secure ? '#7ee787' : '#b7b7bf');
+    }
+    window.__setUrl = setUrl;
+    window.__setTitle = (t) => { if (tabs[active]) { tabs[active].title = t || tabs[active].title; renderTabs(); } };
+
+    function setLoading(on) { if (on) loadbar.classList.add('on'); else loadbar.classList.remove('on'); }
+    window.__setLoading = setLoading;
+
+    function renderTabs() {
+      tabsEl.innerHTML = '';
+      tabs.forEach((t, i) => {
+        const el = document.createElement('div');
+        el.className = 'tab' + (i === active ? ' active' : '');
+        el.title = t.url || '';
+        el.innerHTML = '<span class="dot"></span><span class="tab-title"></span><button class="tab-close" title="Tutup" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>';
+        el.querySelector('.tab-title').textContent = t.title || 'Tab';
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('.tab-close')) return;
+          if (i === active) return;
+          send('switch:' + i);
+        });
+        el.querySelector('.tab-close').addEventListener('click', (e) => {
+          e.stopPropagation();
+          el.classList.add('closing');
+          setTimeout(() => send('close:' + i), 90);
+        });
+        tabsEl.appendChild(el);
+      });
+    }
+    window.__setTabs = (newTabs, newActive) => {
+      if (Array.isArray(newTabs) && newTabs.length) tabs = newTabs;
+      if (typeof newActive === 'number') active = newActive;
+      if (active >= tabs.length) active = tabs.length - 1;
+      renderTabs();
+      if (tabs[active]) setUrl(tabs[active].url);
+    };
+
+    function go() {
+      const v = addr.value.trim();
+      if (!v) return;
+      addHistory(v);
+      send('go:' + v);
+      if (tabs[active]) { tabs[active].title = v.replace(/^https?:\/\//,'').slice(0, 28) || 'Tab'; renderTabs(); }
+    }
+
+    document.getElementById('go').addEventListener('click', go);
+    addr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    addr.addEventListener('focus', () => addr.select());
+    document.getElementById('back').addEventListener('click', () => send('back'));
+    document.getElementById('forward').addEventListener('click', () => send('forward'));
+    document.getElementById('reload').addEventListener('click', () => send('reload'));
+    document.getElementById('home').addEventListener('click', () => {
+      const hm = localStorage.getItem('brust_home') || 'google';
+      if (hm === 'google') send('go:https://www.google.com/');
+      else send('home');
+    });
+    document.getElementById('newtab').addEventListener('click', () => send('new-tab'));
+
+    // menu
+    const menu = document.getElementById('menu');
+    const backdrop = document.getElementById('backdrop');
+    const menuBtn = document.getElementById('menuBtn');
+    function anyModalOpen() { return document.querySelectorAll('.modal.show').length > 0; }
+    function openMenu() { menu.classList.add('show'); backdrop.classList.add('show'); document.body.style.background='transparent'; document.documentElement.style.background='transparent'; send('menu:open'); }
+    function closeMenu() { menu.classList.remove('show'); backdrop.classList.remove('show'); if (!anyModalOpen()) { document.body.style.background='var(--bg)'; document.documentElement.style.background='var(--bg)'; send('menu:close'); } }
+    menuBtn.addEventListener('click', (e) => { e.stopPropagation(); menu.classList.contains('show') ? closeMenu() : openMenu(); });
+    backdrop.addEventListener('click', closeMenu);
+
+    // zoom
+    function applyZoom() {
+      const v = Math.max(50, Math.min(200, zoom));
+      zoom = v;
+      document.getElementById('zoomVal').textContent = v + '%';
+      document.getElementById('setZoomVal').textContent = v + '%';
+      send('zoom:' + v);
+      try { localStorage.setItem('brust_zoom', String(v)); } catch(e) {}
+      persistStore('settings', currentSettings());
+    }
+    document.getElementById('zoomIn').addEventListener('click', (e) => { e.stopPropagation(); zoom += 10; applyZoom(); });
+    document.getElementById('zoomOut').addEventListener('click', (e) => { e.stopPropagation(); zoom -= 10; applyZoom(); });
+    document.getElementById('setZoomIn').addEventListener('click', () => { zoom += 10; applyZoom(); });
+    document.getElementById('setZoomOut').addEventListener('click', () => { zoom -= 10; applyZoom(); });
+
+    // shield
+    function setShield(on) {
+      shieldOn = !!on;
+      const b = document.getElementById('shieldBadge');
+      b.textContent = shieldOn ? 'Aktif' : 'Mati';
+      b.style.background = shieldOn ? '#3a2a1f' : '#333';
+      b.style.color = shieldOn ? '#ffb38a' : '#aaa';
+      b.style.borderColor = shieldOn ? '#5a3a28' : '#555';
+      const btn = document.getElementById('shieldBtn');
+      btn.classList.toggle('off', !shieldOn);
+      const tog = document.getElementById('setShield');
+      tog.classList.toggle('on', shieldOn);
+      tog.setAttribute('aria-pressed', shieldOn ? 'true' : 'false');
+      send('shield:' + (shieldOn ? 'on' : 'off'));
+      try { localStorage.setItem('brust_shield', shieldOn ? '1' : '0'); } catch(e) {}
+      persistStore('settings', currentSettings());
+    }
+    document.getElementById('shieldBtn').addEventListener('click', () => { setShield(!shieldOn); toast(shieldOn ? 'Shield aktif' : 'Shield mati'); });
+
+    // memory saver
+    function setMem(on) {
+      memSaver = !!on;
+      const b = document.getElementById('memBadge');
+      b.textContent = memSaver ? 'Aktif' : 'Mati';
+      b.style.background = memSaver ? '#3a2a1f' : '#333';
+      b.style.color = memSaver ? '#ffb38a' : '#aaa';
+      b.style.borderColor = memSaver ? '#5a3a28' : '#555';
+      const tog = document.getElementById('setMem');
+      tog.classList.toggle('on', memSaver);
+      tog.setAttribute('aria-pressed', memSaver ? 'true' : 'false');
+      send('mem:' + (memSaver ? 'on' : 'off'));
+      try { localStorage.setItem('brust_mem', memSaver ? '1' : '0'); } catch(e) {}
+      persistStore('settings', currentSettings());
+    }
+
+    // modals
+    const settingsModal = document.getElementById('settingsModal');
+    const aboutModal = document.getElementById('aboutModal');
+    const historyModal = document.getElementById('historyModal');
+    const bookmarksModal = document.getElementById('bookmarksModal');
+    const downloadsModal = document.getElementById('downloadsModal');
+    function openModal(m) { closeMenu(); m.classList.add('show'); document.body.style.background='transparent'; document.documentElement.style.background='transparent'; send('menu:open'); }
+    function closeModal(m) { m.classList.remove('show'); if (!anyModalOpen()) { document.body.style.background='var(--bg)'; document.documentElement.style.background='var(--bg)'; send('menu:close'); } }
+    function openSettings() { openModal(settingsModal); }
+    function closeSettings() { closeModal(settingsModal); }
+    function openAbout() { openModal(aboutModal); }
+    function closeAbout() { closeModal(aboutModal); }
+    function openHistory() { renderHistory(); openModal(historyModal); }
+    function closeHistory() { closeModal(historyModal); }
+    function openBookmarks() { renderBookmarks(); openModal(bookmarksModal); }
+    function closeBookmarks() { closeModal(bookmarksModal); }
+    function openDownloads() { renderDownloads(); openModal(downloadsModal); }
+    function closeDownloads() { closeModal(downloadsModal); }
+
+    document.getElementById('closeSettings').addEventListener('click', closeSettings);
+    document.getElementById('closeAbout').addEventListener('click', closeAbout);
+    document.getElementById('closeHistory').addEventListener('click', closeHistory);
+    document.getElementById('closeBookmarks').addEventListener('click', closeBookmarks);
+    document.getElementById('closeDownloads').addEventListener('click', closeDownloads);
+    settingsModal.addEventListener('click', (e) => { if (e.target === settingsModal) closeSettings(); });
+    aboutModal.addEventListener('click', (e) => { if (e.target === aboutModal) closeAbout(); });
+    historyModal.addEventListener('click', (e) => { if (e.target === historyModal) closeHistory(); });
+    bookmarksModal.addEventListener('click', (e) => { if (e.target === bookmarksModal) closeBookmarks(); });
+    downloadsModal.addEventListener('click', (e) => { if (e.target === downloadsModal) closeDownloads(); });
+    document.getElementById('setShield').addEventListener('click', () => { setShield(!shieldOn); });
+    document.getElementById('setMem').addEventListener('click', () => { setMem(!memSaver); });
+    document.getElementById('setClear').addEventListener('click', () => { send('clear-data'); saveHistory([]); renderHistory(); toast('Data browsing dibersihkan'); });
+
+    // history
+    function getHistory() { try { return JSON.parse(localStorage.getItem('brust_history')||'[]'); } catch(e){ return []; } }
+    function saveHistory(h) { try { localStorage.setItem('brust_history', JSON.stringify(h.slice(0,80))); } catch(e){} persistStore('history', h.slice(0,80)); }
+    function normalizeDisplay(u) {
+      if (/^https?:\/\//i.test(u)) return u;
+      if (u.includes('.') && !u.includes(' ')) return 'https://' + u;
+      return 'https://www.google.com/search?q=' + encodeURIComponent(u);
+    }
+    function addHistory(u) {
+      if (!u || privateMode) return;
+      if (u.startsWith('__')) return;
+      const url = normalizeDisplay(u);
+      if (isHomeUrl(url)) return;
+      const h = getHistory();
+      h.unshift({url, t: Date.now()});
+      const dedup = []; const seen = new Set();
+      for (const it of h) { if (seen.has(it.url)) continue; seen.add(it.url); dedup.push(it); if (dedup.length >= 80) break; }
+      saveHistory(dedup);
+    }
+    function renderHistory() {
+      const q = (document.getElementById('historySearch').value || '').toLowerCase();
+      const list = document.getElementById('historyList');
+      const h = getHistory().filter(it => !q || it.url.toLowerCase().includes(q));
+      list.innerHTML = '';
+      if (!h.length) { list.innerHTML = '<div class="empty">Belum ada riwayat.</div>'; return; }
+      h.slice(0,60).forEach((it, idx) => {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = '<div class="li-main"><div class="li-title"></div><div class="li-url"></div></div><button class="li-act" title="Hapus">' + ICON_TRASH + '</button>';
+        row.querySelector('.li-title').textContent = it.url.replace(/^https?:\/\/(www\.)?/,'').slice(0,60);
+        row.querySelector('.li-url').textContent = it.url;
+        row.addEventListener('click', (e) => { if (e.target.closest('.li-act')) return; addr.value = it.url; closeHistory(); go(); });
+        row.querySelector('.li-act').addEventListener('click', (e) => {
+          e.stopPropagation();
+          const all = getHistory().filter(x => x.url !== it.url);
+          saveHistory(all); renderHistory();
+        });
+        list.appendChild(row);
+      });
+    }
+    document.getElementById('historySearch').addEventListener('input', renderHistory);
+    document.getElementById('clearHistoryBtn').addEventListener('click', () => { saveHistory([]); renderHistory(); toast('Riwayat dihapus'); });
+
+    // bookmarks
+    const defaultBookmarks = [
+      {name:'Google', url:'https://www.google.com/'},
+      {name:'YouTube', url:'https://www.youtube.com/'},
+      {name:'GitHub', url:'https://github.com/'},
+      {name:'Gmail', url:'https://mail.google.com/'},
+      {name:'Wikipedia', url:'https://www.wikipedia.org/'}
+    ];
+    function getBookmarks() { try { const v = JSON.parse(localStorage.getItem('brust_bookmarks')||'null'); return Array.isArray(v)&&v.length?v:defaultBookmarks; } catch(e){ return defaultBookmarks; } }
+    function saveBookmarks(v) { try { localStorage.setItem('brust_bookmarks', JSON.stringify(v.slice(0,50))); } catch(e){} persistStore('bookmarks', v.slice(0,50)); }
+    function renderBookmarks() {
+      const list = document.getElementById('bookmarksList');
+      const b = getBookmarks();
+      list.innerHTML = '';
+      if (!b.length) { list.innerHTML = '<div class="empty">Belum ada favorit.</div>'; return; }
+      b.forEach((it, i) => {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = '<div class="li-main"><div class="li-title"></div><div class="li-url"></div></div><button class="li-act" title="Hapus">' + ICON_TRASH + '</button>';
+        row.querySelector('.li-title').textContent = it.name || it.url;
+        row.querySelector('.li-url').textContent = it.url;
+        row.addEventListener('click', (e) => { if (e.target.closest('.li-act')) return; addr.value = it.url; closeBookmarks(); go(); });
+        row.querySelector('.li-act').addEventListener('click', (e) => { e.stopPropagation(); const all = getBookmarks().filter((_,j)=>j!==i); saveBookmarks(all); renderBookmarks(); });
+        list.appendChild(row);
+      });
+    }
+    function addCurrentBookmark() {
+      const u = (tabs[active] && tabs[active].url) || addr.value.trim();
+      if (!u || isHomeUrl(u)) { toast('Buka halaman dulu untuk disimpan'); return; }
+      const name = (tabs[active] && tabs[active].title) || u;
+      const list = getBookmarks();
+      if (list.some(x => x.url === u)) { toast('Sudah ada di Favorit'); return; }
+      list.push({name, url:u});
+      saveBookmarks(list); renderBookmarks(); toast('Ditambah ke Favorit');
+    }
+    document.getElementById('addBookmarkBtn').addEventListener('click', addCurrentBookmark);
+
+    // downloads
+    function showDownloads() { openDownloads(); }
+    document.getElementById('openDownloadsBtn').addEventListener('click', () => { send('open-downloads'); toast('Membuka folder Unduhan...'); });
+
+    // find
+    const findbar = document.getElementById('findbar');
+    const findInput = document.getElementById('findInput');
+    function openFind() { closeMenu(); findbar.classList.add('show'); findInput.focus(); findInput.select(); }
+    function closeFind() { findbar.classList.remove('show'); }
+    function doFindNext() { const q = findInput.value.trim(); if (q) send('find:' + q); }
+    document.getElementById('findNext').addEventListener('click', doFindNext);
+    document.getElementById('findClose').addEventListener('click', closeFind);
+    findInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doFindNext(); } if (e.key === 'Escape') { closeFind(); } });
+
+    // private mode (simple)
+    function togglePrivate() {
+      privateMode = !privateMode;
+      const pb = document.getElementById('privateBadge');
+      if (pb) pb.textContent = privateMode ? 'Aktif' : 'Mati';
+      toast(privateMode ? 'Mode pribadi aktif (riwayat tidak disimpan)' : 'Mode pribadi mati');
+      const brand = document.querySelector('.brand span b');
+      if (brand) brand.textContent = 'Brust';
+      const dot = document.querySelector('.dot');
+      document.body.classList.toggle('private', privateMode);
+      // update tab dots color handled by CSS
+    }
+
+    // settings actions
+    document.getElementById('setHome').addEventListener('change', (e) => {
+      try { localStorage.setItem('brust_home', e.target.value); } catch(e) {}
+      persistStore('settings', currentSettings());
+      toast('Beranda disimpan');
+    });
+
+    // update
+    function normVer(v) { return String(v||'').trim().replace(/^v/i,''); }
+    function cmpVer(a,b) {
+      const pa = normVer(a).split('.').map(x=>parseInt(x,10)||0);
+      const pb = normVer(b).split('.').map(x=>parseInt(x,10)||0);
+      for (let i=0;i<Math.max(pa.length,pb.length);i++) {
+        const da = pa[i]||0, db = pb[i]||0;
+        if (da>db) return 1; if (da<db) return -1;
+      }
+      return 0;
+    }
+    function showUpdateBanner(info) {
+      updateInfo = info;
+      const b = document.getElementById('updateBanner');
+      const t = document.getElementById('updateText');
+      if (!info) { b.classList.remove('show'); return; }
+      t.innerHTML = 'Pembaruan tersedia: <b>v' + normVer(info.version) + '</b> (saat ini v' + APP_VERSION + ').';
+      b.classList.add('show');
+    }
+    function setUpdateStatus(msg) {
+      const el = document.getElementById('updateStatus');
+      if (el) el.textContent = msg;
+    }
+    function applyManifest(m, sourceLabel, manual) {
+      const latest = normVer((m && (m.version || m.latest)) || '');
+      const dl = (m && (m.url || m.download || m.download_url)) || '';
+      if (!latest) return false;
+      if (cmpVer(latest, APP_VERSION) > 0) {
+        const info = { version: latest, url: dl, notes: (m && m.notes) || '' };
+        showUpdateBanner(info);
+        setUpdateStatus('Versi baru tersedia: v' + latest + '. ' + (sourceLabel||''));
+        if (manual) toast('Pembaruan v' + latest + ' tersedia');
+        return true;
+      }
+      showUpdateBanner(null);
+      setUpdateStatus('Sudah versi terbaru (v' + APP_VERSION + ').');
+      if (manual) toast('Brust sudah versi terbaru');
+      return true;
+    }
+    window.__applyLocalUpdateManifest = (m) => { try { applyManifest(m, '(manifest lokal)', false); } catch(e) {} };
+    window.__applyRemoteUpdateManifest = (m) => { try { applyManifest(m, '(remote)', false); } catch(e) {} };
+    window.__setUpdateStatus = (msg) => { try { setUpdateStatus(String(msg||'')); } catch(e) {} };
+    async function checkForUpdate(manual) {
+      setUpdateStatus('Mengecek pembaruan...');
+      if (manual) toast('Mengecek pembaruan...');
+      // cek via Rust (local + remote) agar tidak kena CORS
+      const url = getUpdateUrl();
+      send('check-update:' + (url || ''));
+      if (!url) {
+        setUpdateStatus('Cek manifest lokal. URL remote belum diatur.');
+      }
+    }
+    document.getElementById('updateDownloadBtn').addEventListener('click', () => {
+      if (!updateInfo || !updateInfo.url) { toast('Link unduhan pembaruan belum ada di manifest'); return; }
+      const u = updateInfo.url;
+      if (/^https?:\/\//i.test(u)) {
+        send('go:' + u);
+        toast('Mulai mengunduh pembaruan...');
+        openDownloads();
+      } else {
+        // local path / file url: open it
+        send('dl-open:' + u.replace(/^file:\/\/+/, ''));
+        toast('Membuka file pembaruan...');
+      }
+    });
+    document.getElementById('updateDismissBtn').addEventListener('click', () => {
+      document.getElementById('updateBanner').classList.remove('show');
+    });
+    document.getElementById('checkUpdateBtn').addEventListener('click', () => checkForUpdate(true));
+    document.getElementById('updateUrlInput').addEventListener('change', (e) => {
+      try { localStorage.setItem('brust_update_url', e.target.value.trim()); } catch(e) {}
+      persistStore('settings', currentSettings());
+      toast('URL pembaruan disimpan');
+    });
+
+    // downloads UI
+    function saveDownloads() { persistStore('downloads', downloads.slice(0,60)); }
+    function fmtBytes(n) { n = Number(n)||0; if (n < 1024) return n + ' B'; if (n < 1048576) return (n/1024).toFixed(1) + ' KB'; if (n < 1073741824) return (n/1048576).toFixed(1) + ' MB'; return (n/1073741824).toFixed(2) + ' GB'; }
+    function dlPercent(d) { if (!d.total) return 0; return Math.max(0, Math.min(100, (d.received / d.total) * 100)); }
+    function dlMeta(d) {
+      if (d.state === 'done') return (d.total ? fmtBytes(d.total) + ' ? ' : '') + 'Selesai';
+      if (d.state === 'failed') return 'Gagal' + (d.received ? ' ? ' + fmtBytes(d.received) : '');
+      if (d.total) return fmtBytes(d.received) + ' / ' + fmtBytes(d.total) + ' (' + Math.floor(dlPercent(d)) + '%)';
+      if (d.received) return fmtBytes(d.received);
+      return 'Mengunduh...';
+    }
+    function renderDownloads() {
+      const list = document.getElementById('downloadsList');
+      list.innerHTML = '';
+      if (!downloads.length) { list.innerHTML = '<div class="empty">Belum ada unduhan.</div>'; return; }
+      downloads.slice(0,60).forEach((d) => {
+        const row = document.createElement('div');
+        row.className = 'dl-item';
+        const pct = dlPercent(d);
+        row.innerHTML = '<div class="dl-main"><div class="dl-name"></div><div class="dl-meta"></div><div class="dl-bar"><div class="dl-fill"></div></div></div><button class="dl-btn act" title="Buka"></button><button class="dl-btn del" title="Hapus">' + ICON_TRASH + '</button>';
+        row.querySelector('.dl-name').textContent = d.name || d.url || 'file';
+        row.querySelector('.dl-meta').textContent = dlMeta(d);
+        const fill = row.querySelector('.dl-fill');
+        if (d.state === 'progress' && !d.total) { fill.classList.add('indet'); fill.style.width = ''; }
+        else { fill.classList.remove('indet'); fill.style.width = (d.state === 'done' ? 100 : pct) + '%'; }
+        if (d.state === 'failed') fill.style.background = '#e05a4f';
+        const act = row.querySelector('.act');
+        if (d.state === 'progress') {
+          act.title = 'Batalkan';
+          act.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg>';
+          act.onclick = (e) => { e.stopPropagation(); send('dl-cancel:' + d.id); };
+        } else {
+          act.title = 'Buka file';
+          act.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h3.5L13 7v5.5H6z"/><path d="M9.5 3.5V7H13"/></svg>';
+          act.onclick = (e) => { e.stopPropagation(); if (d.path) send('dl-open:' + d.path); };
+        }
+        row.querySelector('.del').onclick = (e) => { e.stopPropagation(); downloads = downloads.filter(x => x.id !== d.id); saveDownloads(); renderDownloads(); };
+        list.appendChild(row);
+      });
+    }
+    window.__dlEvent = (ev) => {
+      if (!ev || !ev.id) return;
+      const i = downloads.findIndex(d => d.id === ev.id);
+      const rec = { id: ev.id, url: ev.url||'', name: ev.name||'file', path: ev.path||'', received: ev.received||0, total: ev.total||0, state: ev.state||'progress', t: Date.now() };
+      if (i >= 0) { downloads[i] = Object.assign({}, downloads[i], rec); }
+      else { downloads.unshift(rec); }
+      if (downloads.length > 60) downloads = downloads.slice(0,60);
+      saveDownloads();
+      renderDownloads();
+      if (ev.state === 'done') toast('Unduhan selesai: ' + (ev.name||'file'));
+      if (ev.state === 'failed') toast('Unduhan gagal: ' + (ev.name||'file'));
+    };
+    document.getElementById('clearDownloadsBtn').addEventListener('click', () => { downloads = downloads.filter(d => d.state === 'progress'); saveDownloads(); renderDownloads(); toast('Daftar unduhan dibersihkan'); });
+
+    // hydrate from JSON store (fallback: localStorage)
+    window.__hydrate = (s) => {
+      try {
+        if (s && Array.isArray(s.history)) { localStorage.setItem('brust_history', JSON.stringify(s.history)); }
+        if (s && Array.isArray(s.bookmarks)) { localStorage.setItem('brust_bookmarks', JSON.stringify(s.bookmarks)); }
+        if (s && Array.isArray(s.downloads)) { downloads = s.downloads; renderDownloads(); }
+        if (s && s.settings && typeof s.settings === 'object') {
+          if (typeof s.settings.zoom === 'number') { zoom = s.settings.zoom; document.getElementById('zoomVal').textContent=zoom+'%'; document.getElementById('setZoomVal').textContent=zoom+'%'; send('zoom:' + zoom); }
+          if (typeof s.settings.shield === 'boolean') { setShield(s.settings.shield); }
+          if (typeof s.settings.mem === 'boolean') { setMem(s.settings.mem); }
+          if (s.settings.home) { try { localStorage.setItem('brust_home', s.settings.home); } catch(e){} const sel = document.getElementById('setHome'); if (sel) sel.value = s.settings.home; }
+          if (typeof s.settings.updateUrl === 'string') { try { localStorage.setItem('brust_update_url', s.settings.updateUrl); } catch(e){} const iu = document.getElementById('updateUrlInput'); if (iu) iu.value = s.settings.updateUrl; }
+        }
+      } catch(e) {}
+      hydrated = true;
+      // push localStorage -> JSON store once (migration)
+      persistStore('history', getHistory());
+      persistStore('bookmarks', getBookmarks());
+      persistStore('settings', currentSettings());
+      persistStore('downloads', downloads);
+      // restore update URL field
+      const iu = document.getElementById('updateUrlInput'); if (iu && !iu.value) iu.value = getUpdateUrl();
+      const av = document.getElementById('aboutVer'); if (av) av.textContent = 'Versi ' + APP_VERSION;
+      setUpdateStatus('Versi saat ini: v' + APP_VERSION + '.');
+      // auto check update on startup
+      setTimeout(() => { checkForUpdate(false); }, 1800);
+    };
+
+    // menu actions
+      el.addEventListener('click', () => {
+        const act = el.getAttribute('data-act');
+        switch(act) {
+          case 'newtab': closeMenu(); send('new-tab'); break;
+          case 'private': closeMenu(); togglePrivate(); break;
+          case 'bookmarks': closeMenu(); openBookmarks(); break;
+          case 'history': closeMenu(); openHistory(); break;
+          case 'downloads': closeMenu(); openDownloads(); break;
+          case 'print': closeMenu(); send('print'); break;
+          case 'find': openFind(); break;
+          case 'inspect': closeMenu(); send('inspect'); toast('Membuka inspektor elemen'); break;
+          case 'shield': setShield(!shieldOn); toast(shieldOn ? 'Shield aktif' : 'Shield mati'); break;
+          case 'memory': setMem(!memSaver); toast(memSaver ? 'Mode hemat memori aktif' : 'Mode hemat memori mati'); break;
+          case 'clear': closeMenu(); send('clear-data'); saveHistory([]); toast('Data browsing dibersihkan'); break;
+          case 'settings': openSettings(); break;
+          case 'about': openAbout(); break;
+          case 'exit': closeMenu(); send('exit'); break;
+        }
+      });
+    });
+
+    // keyboard
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); addr.focus(); addr.select(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 't') { e.preventDefault(); send('new-tab'); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); openBookmarks(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'h') { e.preventDefault(); openHistory(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'j') { e.preventDefault(); openDownloads(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); send('print'); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); }
+      if (e.key === 'F12') { e.preventDefault(); send('inspect'); }
+      if (e.ctrlKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoom += 10; applyZoom(); }
+      if (e.ctrlKey && e.key === '-') { e.preventDefault(); zoom -= 10; applyZoom(); }
+      if (e.ctrlKey && e.key === '0') { e.preventDefault(); zoom = 100; applyZoom(); }
+      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); send('back'); }
+      if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); send('forward'); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); send('reload'); }
+      if (e.key === 'F5') { e.preventDefault(); send('reload'); }
+      if (e.key === 'Escape') { closeMenu(); closeSettings(); closeAbout(); closeHistory(); closeBookmarks(); closeDownloads(); closeFind(); }
+    });
+
+    // restore persisted settings
+    try {
+      const z = parseInt(localStorage.getItem('brust_zoom')||'100', 10); if (z>=50 && z<=200) { zoom = z; document.getElementById('zoomVal').textContent=z+'%'; document.getElementById('setZoomVal').textContent=z+'%'; }
+      const sh = localStorage.getItem('brust_shield'); if (sh === '0') setShield(false); else setShield(true);
+      const mm = localStorage.getItem('brust_mem'); if (mm === '0') setMem(false); else setMem(true);
+      const hm = localStorage.getItem('brust_home') || 'google';
+      const sel = document.getElementById('setHome'); if (sel) sel.value = hm;
+    } catch(e) { setShield(true); setMem(true); }
+
+    renderTabs();
+    setUrl(tabs[0].url);
+    send('store:load');
+  </script>
+</body>
+</html>
+
+

@@ -1,0 +1,4 @@
+﻿/target
+**/*.exe.WebView2
+**/*.pdb
+*.log
