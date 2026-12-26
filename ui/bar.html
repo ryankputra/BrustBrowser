@@ -719,7 +719,13 @@
       const b = document.getElementById('updateBanner');
       const t = document.getElementById('updateText');
       if (!info) { b.classList.remove('show'); return; }
-      t.innerHTML = 'Pembaruan tersedia: <b>v' + normVer(info.version) + '</b> (saat ini v' + APP_VERSION + ').';
+      t.textContent = '';
+      t.append('Pembaruan tersedia: ');
+      const bver = document.createElement('b');
+      bver.textContent = 'v' + normVer(info.version);
+      t.appendChild(bver);
+      t.append(' (saat ini v' + APP_VERSION + ').');
+      if (info.notes) { t.append(' ' + String(info.notes).slice(0, 120)); }
       b.classList.add('show');
     }
     function setUpdateStatus(msg) {
@@ -742,7 +748,7 @@
       if (manual) toast('Brust sudah versi terbaru');
       return true;
     }
-    window.__applyLocalUpdateManifest = (m) => { try { applyManifest(m, '(manifest lokal)', false); } catch(e) {} };
+    window.__applyLocalUpdateManifest = (m) => { try { if (typeof m === 'string') m = JSON.parse(m); applyManifest(m, '(manifest lokal)', false); } catch(e) {} };
     window.__applyRemoteUpdateManifest = (m) => { try { applyManifest(m, '(remote)', false); } catch(e) {} };
     window.__setUpdateStatus = (msg) => { try { setUpdateStatus(String(msg||'')); } catch(e) {} };
     async function checkForUpdate(manual) {

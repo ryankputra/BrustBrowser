@@ -1,47 +1,39 @@
 ﻿# Brust Browser (Rust + WebView2)
 
-Browser ringan basis **Rust + tao + wry (WebView2 sistem Windows)**.  
-Tampilan mirip Brave (bar gelap, accent oranye, tab, address bar, tombol shield "Ringan").  
-Tidak bundel Chromium; pakai WebView2 yang sudah ada di Windows -> ukuran kecil & hemat memori.
+Browser ringan basis **Rust + tao + wry (WebView2 sistem Windows)**.
+Tampilan gelap, accent oranye, tab, address bar, menu setelan. Tidak bundel Chromium; pakai WebView2 bawaan Windows.
 
-## Fitur MVP
-- Bar atas gaya Brave: tab, back/forward/reload/home, address bar, tombol Buka
-- Navigasi URL / kata kunci (fallback ke Brave Search)
-- Shortcut: `Ctrl+L` fokus address bar, `Alt+Left/Right` back/forward, `Ctrl+R` reload
-- Profil rilis kecil: `opt-level="z"`, LTO, strip, panic=abort
-
-## Kenapa ringan
-- Pakai engine WebView2 (Edge) bawaan OS, bukan Chromium bundel sendiri
-- 1 window + 2 webview (UI bar + konten) = overhead minimal
-- Tanpa ekstensi/background service bawaan
+## Fitur
+- Tab: tambah/pindah/tutup, restore sesi aktif saat buka lagi
+- Navigasi: back/forward/reload/home, address bar (URL atau cari Google)
+- Landing page: `brust://home` ("powered by RyStudio")
+- Shield dasar: blok domain iklan/tracker umum + hide elemen iklan
+- Panel: riwayat, favorit, unduhan (progres), setelan
+- Utilitas: cari di halaman, cetak, zoom, mode hemat memori (UI), mode pribadi ringan, hapus data
+- Update: cek manifest lokal/remote, banner notifikasi, download lewat download manager
+- Persistensi lokal: `%LOCALAPPDATA%\BrustBrowser\` (`session.txt`, `history.json`, `bookmarks.json`, `settings.json`, `downloads.json`)
 
 ## Build (Windows)
-Perlu Rust toolchain (belum terpasang di PC ini saat dibuat).
-
 ```powershell
-# 1) Pasang Rust (sekali)
-winget install Rustlang.Rustup
-
-# 2) Build release
-cd C:\Users\Ryan\OpenBot\Agents\agent-e7bdd64d-6f9a-4f1d-aab2-731b28c08b22\rust-browser
-cargo build --release
-
-# 3) Jalankan
-.\target\release\brust-browser.exe
+cd rust-browser
+cargo +stable-x86_64-pc-windows-gnu check --target x86_64-pc-windows-gnu
+cargo +stable-x86_64-pc-windows-gnu build --release --target x86_64-pc-windows-gnu
 ```
+
+Output: `target\x86_64-pc-windows-gnu\release\brust-browser.exe`
 
 ## Struktur
-- `src/main.rs` - window tao + 2 webview wry + IPC command
-- `ui/bar.html` - UI bar (Brave-like)
-- `Cargo.toml` - deps + profile release kecil
+- `src/main.rs` - entry, wiring window/webview/event loop
+- `src/state.rs` - model tab/state, command parser, URL/helper JS
+- `src/store.rs` - path data lokal, save/load sesi, load JSON store
+- `src/download.rs` - tracking unduhan WebView2 (Windows)
+- `src/update.rs` - cek manifest pembaruan
+- `src/ui_assets.rs` - icon window + HTML bar
+- `ui/bar.html` - UI toolbar/menu/panel
+- `ui/home.html` - landing page
 
-## Catatan / batas MVP
-- Satu tab aktif (tombol + membuka home). Untuk multi-tab penuh: tambah state tab di Rust dan ganti webview konten per tab.
-- Sync judul/URL otomatis dari konten -> bar bisa ditambah lewat navigation callback + `evaluate_script`.
-- Adblock/shield nyata butuh filter list (mis. kosmetik/network) di sisi native; saat ini label "Ringan" = mode shell ringan.
-- `ponytail:` multi-tab penuh + adblock engine + sleep-tab manager = tambah saat dibutuhkan; fondasi sudah siap.
-
-## Cek cepat
-```powershell
-cargo check
-```
+## Batasan
+- Engine: WebView2 (bukan Chromium bundel). 1 webview konten = bukan isolasi penuh per tab.
+- Restore sesi memuat tab aktif; tab lain tersimpan sebagai metadata URL.
+- Adblock domain/CSS dasar (bukan full filter-list engine).
+- Mode pribadi ringan (riwayat tidak disimpan), bukan sandbox/profil terisolasi penuh.
