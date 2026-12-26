@@ -1,7 +1,11 @@
 ﻿#![windows_subsystem = "windows"]
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+fn lock_state(m: &Mutex<BrowserState>) -> MutexGuard<'_, BrowserState> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 use tao::{
     dpi::{LogicalPosition, LogicalSize, Size},
@@ -82,10 +86,7 @@ fn parse_cmd(s: &str) -> Option<UiCmd> {
     if let Some(u) = s.strip_prefix("download-update:") {
         return Some(UiCmd::DownloadUpdate(u.to_string()));
     }
-    if s == "check-update" {
-        return Some(UiCmd::CheckUpdate);
-    }
-    if let Some(_) = s.strip_prefix("check-update:") {
+    if s == "check-update" || s.starts_with("check-update:") {
         return Some(UiCmd::CheckUpdate);
     }
     match s {
@@ -105,7 +106,6 @@ fn parse_cmd(s: &str) -> Option<UiCmd> {
         "menu:close" => Some(UiCmd::MenuClose),
         "inspect" => Some(UiCmd::Inspect),
         "store:load" => Some(UiCmd::StoreLoad),
-        "check-update" => Some(UiCmd::CheckUpdate),
         "exit" => Some(UiCmd::Exit),
         _ => None,
     }
@@ -151,6 +151,7 @@ impl BrowserState {
     }
 }
 
+#[allow(dead_code)]
 fn cmp_ver(a: &str, b: &str) -> i32 {
     fn parts(v: &str) -> Vec<i32> {
         v.trim().trim_start_matches('v').trim_start_matches('V')
@@ -247,23 +248,28 @@ fn session_file() -> std::path::PathBuf {
 
 fn save_session(st: &BrowserState) {
     let mut out = String::new();
-    for t in &st.tabs {
-        let u = t.url.replace('\n', " ").replace('\r', " ");
-        let title = t.title.replace('\n', " ").replace('\r', " ");
+    for t in st.tabs.iter().take(50) { // ponytail: cap 50 tabs; raise if real tab model exists
+        let u = t.url.replace(['\n','\r','\t'], " ");
+        let title = t.title.replace(['\n','\r','\t'], " ");
         out.push_str(&u);
         out.push('\t');
         out.push_str(&title);
         out.push('\n');
     }
-    out.push_str(&format!("ACTIVE\t{}\n", st.active));
-    let _ = std::fs::write(session_file(), out);
+    out.push_str(&format!("ACTIVE\t{}\n", st.active.min(st.tabs.len().saturating_sub(1))));
+    let path = session_file();
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let tmp = path.with_extension("txt.tmp");
+    if std::fs::write(&tmp, out).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
 }
 
 fn load_session() -> Option<BrowserState> {
     let text = std::fs::read_to_string(session_file()).ok()?;
     let mut tabs: Vec<Tab> = Vec::new();
     let mut active: usize = 0;
-    for line in text.lines() {
+    for line in text.lines().take(60) { // ponytail: cap 60 lines; matches save cap
         if let Some(a) = line.strip_prefix("ACTIVE\t") {
             active = a.trim().parse().unwrap_or(0);
             continue;
@@ -273,8 +279,10 @@ fn load_session() -> Option<BrowserState> {
         let url = parts.next().unwrap_or("").trim().to_string();
         let title = parts.next().unwrap_or("").trim().to_string();
         if url.is_empty() { continue; }
-        let title = if title.is_empty() { host_title(&url) } else { title };
+        let title = if title.is_empty() { host_title(&url) } else { title.chars().take(120).collect() };
+        let url = if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("brust://") || url.starts_with("file://") { url } else { continue };
         tabs.push(Tab { url, title });
+        if tabs.len() >= 50 { break; }
     }
     if tabs.is_empty() { return None; }
     if active >= tabs.len() { active = tabs.len() - 1; }
@@ -407,7 +415,10 @@ fn main() -> wry::Result<()> {
     if let Some(icon) = make_icon() {
         builder = builder.with_window_icon(Some(icon));
     }
-    let window = builder.build(&event_loop).expect("window");
+    let window = match builder.build(&event_loop) {
+        Ok(w) => w,
+        Err(e) => { eprintln!("Brust: gagal buat window: {e}"); return; }
+    };
 
     let window = Arc::new(window);
     let bar_height: f64 = 88.0;
@@ -423,7 +434,7 @@ fn main() -> wry::Result<()> {
     };
 
     let state = Arc::new(Mutex::new(load_session().unwrap_or_else(BrowserState::new)));
-    let init_url = state.lock().unwrap().active_url();
+    let init_url = lock_state(&state).active_url();
     let shield_on = Arc::new(AtomicBool::new(true));
     let menu_open = Arc::new(AtomicBool::new(false));
 
@@ -546,7 +557,7 @@ fn main() -> wry::Result<()> {
     let bar = Arc::new(bar);
 
     {
-        let st = state.lock().unwrap();
+        let st = lock_state(&state);
         let _ = bar.evaluate_script(&st.push_state_js());
         let u = st.active_url();
         let js = format!("window.__setUrl && window.__setUrl({});", js_str(&u));
@@ -585,7 +596,7 @@ fn main() -> wry::Result<()> {
                         } else {
                             real
                         };
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         let a = st.active;
                         if let Some(tab) = st.tabs.get_mut(a) {
                             tab.url = real.to_string();
@@ -600,7 +611,7 @@ fn main() -> wry::Result<()> {
                     }
                     let u = normalize_url(&url);
                     {
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         let a = st.active;
                         st.tabs[a].url = u.clone();
                         st.tabs[a].title = if u == HOME_URL { "Beranda".to_string() } else { host_title(&u) };
@@ -619,7 +630,7 @@ fn main() -> wry::Result<()> {
                 UiCmd::Home => {
                     let home = HOME_URL.to_string();
                     {
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         let a = st.active;
                         st.tabs[a].url = home.clone();
                         st.tabs[a].title = "Beranda".to_string();
@@ -635,7 +646,7 @@ fn main() -> wry::Result<()> {
                 UiCmd::NewTab => {
                     let home = HOME_URL.to_string();
                     {
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         st.tabs.push(Tab { url: home.clone(), title: "Beranda".to_string() });
                         st.active = st.tabs.len() - 1;
                         let _ = bar.evaluate_script(&st.push_state_js());
@@ -649,7 +660,7 @@ fn main() -> wry::Result<()> {
                 }
                 UiCmd::SwitchTab(idx) => {
                     let url = {
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         if idx >= st.tabs.len() { return; }
                         st.active = idx;
                         let u = st.tabs[idx].url.clone();
@@ -665,7 +676,7 @@ fn main() -> wry::Result<()> {
                 }
                 UiCmd::CloseTab(idx) => {
                     let url = {
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         if st.tabs.len() <= 1 {
                             st.tabs[0] = Tab { url: HOME_URL.into(), title: "Beranda".into() };
                             st.active = 0;
@@ -701,7 +712,7 @@ fn main() -> wry::Result<()> {
                     let _ = content.evaluate_script("try{localStorage.clear();sessionStorage.clear();}catch(e){}; try{caches&&caches.keys().then(ks=>ks.forEach(k=>caches.delete(k)));}catch(e){};");
                     let home = HOME_URL.to_string();
                     {
-                        let mut st = state.lock().unwrap();
+                        let mut st = lock_state(&state);
                         let a = st.active;
                         st.tabs[a].url = home.clone();
                         st.tabs[a].title = "Beranda".to_string();
@@ -861,3 +872,48 @@ fn main() -> wry::Result<()> {
 
 
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_url_defaults_to_google() {
+        assert_eq!(normalize_url(""), "https://www.google.com/");
+        assert_eq!(normalize_url("   "), "https://www.google.com/");
+    }
+
+    #[test]
+    fn normalize_url_keeps_scheme_and_domain() {
+        assert_eq!(normalize_url("https://example.com/x"), "https://example.com/x");
+        assert_eq!(normalize_url("example.com"), "https://example.com");
+    }
+
+    #[test]
+    fn normalize_url_searches_google() {
+        let u = normalize_url("rust webview");
+        assert!(u.starts_with("https://www.google.com/search?q="));
+        assert!(u.contains("rust+webview"));
+    }
+
+    #[test]
+    fn parse_cmd_basic() {
+        assert!(matches!(parse_cmd("back"), Some(UiCmd::Back)));
+        assert!(matches!(parse_cmd("new-tab"), Some(UiCmd::NewTab)));
+        assert!(matches!(parse_cmd("switch:2"), Some(UiCmd::SwitchTab(2))));
+        assert!(matches!(parse_cmd("check-update"), Some(UiCmd::CheckUpdate)));
+    }
+
+    #[test]
+    fn js_str_escapes() {
+        assert_eq!(js_str("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+    }
+
+    #[test]
+    fn cmp_ver_orders() {
+        assert_eq!(cmp_ver("0.1.0", "0.2.0"), -1);
+        assert_eq!(cmp_ver("1.0.0", "1.0.0"), 0);
+        assert_eq!(cmp_ver("v2.0.0", "1.9.9"), 1);
+    }
+}
