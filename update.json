@@ -1,5 +1,5 @@
 ﻿{
   "version": "0.1.0",
-  "url": "https://github.com/ryankputra/BrustBrowser/releases/latest/download/brust-browser.exe",
-  "notes": "Rilis awal Brust Browser."
+  "url": "https://github.com/ryankputra/BrustBrowser/releases/latest/download/BrustBrowser-win64.zip",
+  "notes": "Rilis awal Brust Browser (Windows x64). Paket berisi brust-browser.exe + WebView2Loader.dll."
 }
