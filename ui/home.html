@@ -11,7 +11,7 @@
   body{overflow-x:hidden}
   .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 18px 24px;animation:fadeIn .35s ease;position:relative}
   @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-  .glow{position:absolute;top:8%;left:50%;width:min(520px,90vw);height:220px;transform:translateX(-50%);background:radial-gradient(circle at 50% 50%, rgba(251,84,43,.22), transparent 68%);filter:blur(10px);pointer-events:none;transition:transform .2s ease}
+  .glow{position:absolute;top:8%;left:50%;width:min(520px,90vw);height:220px;transform:translateX(-50%);background:radial-gradient(circle at 50% 50%, rgba(251,84,43,.22), transparent 68%);pointer-events:none}
   .top{width:min(720px,100%);display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;color:var(--muted);font-size:13px;gap:12px}
   .clock{font-variant-numeric:tabular-nums;color:#d7dbe2}
   .brand{display:flex;align-items:center;gap:14px;margin-bottom:14px}
@@ -143,23 +143,19 @@
   document.addEventListener('keydown', e=>{
     if(e.key==='/' && document.activeElement !== q){ e.preventDefault(); q.focus(); }
   });
+  let tickTimer;
   function tick(){
+    clearTimeout(tickTimer);
+    if(document.hidden) return;
     const d = new Date();
     const h = d.getHours();
     document.getElementById('greet').textContent = h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam';
     document.getElementById('clock').textContent = d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+    const msToNextMin = (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 50;
+    tickTimer = setTimeout(tick, Math.max(1000, msToNextMin));
   }
-  tick(); setInterval(tick, 15000);
-  const glow = document.getElementById('glow');
-  const wrap = document.getElementById('wrap');
-  if(window.matchMedia('(pointer:fine)').matches){
-    wrap.addEventListener('pointermove', e=>{
-      const r = wrap.getBoundingClientRect();
-      const x = (e.clientX - r.left)/r.width - .5;
-      const y = (e.clientY - r.top)/r.height - .5;
-      glow.style.transform = `translateX(calc(-50% + ${x*24}px)) translateY(${y*18}px)`;
-    });
-  }
+  document.addEventListener('visibilitychange', tick);
+  tick();
   syncClear();
 </script>
 </body>

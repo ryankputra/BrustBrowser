@@ -133,6 +133,24 @@ pub fn load_session() -> Option<BrowserState> {
     decode_session(&text)
 }
 
+pub fn save_json(file: &str, json: &str) {
+    if json.len() > 2 * 1024 * 1024 {
+        return;
+    }
+    let t = json.trim_start();
+    if !(t.starts_with('[') || t.starts_with('{')) {
+        return;
+    }
+    let path = store_file(file);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 pub fn store_load_js() -> String {
     let mut parts: Vec<String> = Vec::new();
     for key in ["history", "bookmarks", "settings", "downloads"] {
@@ -146,9 +164,11 @@ pub fn store_load_js() -> String {
             .ok()
             .filter(|x| x.trim_start().starts_with('[') || x.trim_start().starts_with('{'))
             .unwrap_or_else(|| "null".to_string());
-        parts.push(format!("{}:JSON.parse({})", key, js_str(&raw)));
+        parts.push(format!("{}:_p({})", key, js_str(&raw)));
     }
-    let mut js = String::from("try{window.__hydrate&&window.__hydrate({");
+    let mut js = String::from(
+        "try{var _p=function(s){try{return JSON.parse(s)}catch(e){return null}};window.__hydrate&&window.__hydrate({",
+    );
     js.push_str(&parts.join(","));
     js.push_str("});}catch(e){}");
     js

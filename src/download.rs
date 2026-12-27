@@ -64,6 +64,7 @@ pub fn poll_downloads(dls: &DownloadList, bar: &wry::WebView) {
             let _ = bar.evaluate_script(&js);
         }
     }
+    list.retain(|d| !d.done);
 }
 
 pub fn cancel_download(dls: &DownloadList, id: u64) {

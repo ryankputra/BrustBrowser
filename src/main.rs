@@ -29,17 +29,19 @@ use webview2_com::{
 #[cfg(target_os = "windows")]
 use windows::core::{Interface, PWSTR};
 #[cfg(target_os = "windows")]
+use windows::Win32::System::Com::CoTaskMemFree;
+#[cfg(target_os = "windows")]
 use windows::Win32::System::WinRT::EventRegistrationToken;
 
 use state::{
     host_title, js_str, load_home_js, lock_state, normalize_url, now_secs, parse_cmd, BrowserState,
     Tab, UiCmd, HOME_HTML, HOME_URL,
 };
-use store::{data_dir, load_session, save_session, store_file, store_load_js};
+use store::{data_dir, load_session, save_json, save_session, store_file, store_load_js};
 use ui_assets::{make_icon, BAR_HTML};
-use update::fetch_update_manifest;
+use update::{fetch_update_manifest, pick_json_string};
 
-const AD_HIDE_JS: &str = r#"(function(){const sels=['[id*="google_ads"]','[class*="google_ads"]','ins.adsbygoogle','iframe[src*="doubleclick"]','iframe[src*="googlesyndication"]','iframe[src*="googleadservices"]','[aria-label="Ads"]','[data-ad]','[data-ads]','.adsbygoogle','div[id^="div-gpt-ad"]'];function hide(){try{sels.forEach(s=>document.querySelectorAll(s).forEach(el=>{el.style.setProperty('display','none','important');}));}catch(e){}}hide();new MutationObserver(hide).observe(document.documentElement,{childList:true,subtree:true});})();"#;
+const AD_HIDE_JS: &str = r#"(function(){if(document.getElementById('__brust_ad'))return;var s=document.createElement('style');s.id='__brust_ad';s.textContent='[id*="google_ads"],[class*="google_ads"],ins.adsbygoogle,iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="googleadservices"],[aria-label="Ads"],[data-ad],[data-ads],.adsbygoogle,div[id^="div-gpt-ad"]{display:none!important}';(document.head||document.documentElement).appendChild(s);})();"#;
 
 const BLOCKED_HOSTS: &[&str] = &[
     "doubleclick.net",
@@ -68,9 +70,24 @@ const BLOCKED_HOSTS: &[&str] = &[
 ];
 
 fn is_blocked(url: &str) -> bool {
-    let lower = url.to_lowercase();
-    BLOCKED_HOSTS.iter().any(|d| lower.contains(d))
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_lowercase();
+    BLOCKED_HOSTS.iter().any(|d| {
+        if d.ends_with('.') {
+            host.starts_with(d)
+        } else {
+            host == *d || host.ends_with(&format!(".{d}"))
+        }
+    })
 }
+
+#[cfg(target_os = "windows")]
+static NEXT_DL_ID: AtomicU64 = AtomicU64::new(1);
 
 fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UiCmd>::with_user_event().build();
@@ -156,7 +173,6 @@ fn main() -> wry::Result<()> {
             }
         })
         .build()?;
-    let content = Arc::new(content);
 
     #[cfg(target_os = "windows")]
     let downloads = download::new_list();
@@ -181,7 +197,9 @@ fn main() -> wry::Result<()> {
                         let url = if uri.is_null() {
                             String::new()
                         } else {
-                            uri.to_string().unwrap_or_default()
+                            let s = uri.to_string().unwrap_or_default();
+                            CoTaskMemFree(Some(uri.0 as _));
+                            s
                         };
                         let mut path = PWSTR::null();
                         if args.ResultFilePath(&mut path).is_err() {
@@ -190,13 +208,12 @@ fn main() -> wry::Result<()> {
                         let path = if path.is_null() {
                             String::new()
                         } else {
-                            path.to_string().unwrap_or_default()
+                            let s = path.to_string().unwrap_or_default();
+                            CoTaskMemFree(Some(path.0 as _));
+                            s
                         };
                         let _ = args.SetHandled(true);
-                        let id = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u64)
-                            .unwrap_or(0);
+                        let id = NEXT_DL_ID.fetch_add(1, Ordering::Relaxed);
                         let mut list = dls.borrow_mut();
                         list.push(download::DlEntry {
                             id,
@@ -229,10 +246,7 @@ fn main() -> wry::Result<()> {
                         "downloads" => "downloads.json",
                         _ => return,
                     };
-                    let t = json.trim_start();
-                    if t.starts_with('[') || t.starts_with('{') {
-                        let _ = std::fs::write(store_file(file), json);
-                    }
+                    save_json(file, json);
                 }
                 return;
             }
@@ -242,7 +256,6 @@ fn main() -> wry::Result<()> {
         })
         .with_devtools(false)
         .build()?;
-    let bar = Arc::new(bar);
 
     {
         let st = lock_state(&state);
@@ -322,12 +335,14 @@ fn main() -> wry::Result<()> {
                     {
                         let mut st = lock_state(&state);
                         let a = st.active;
-                        st.tabs[a].url = u.clone();
-                        st.tabs[a].title = if u == HOME_URL {
-                            "Beranda".to_string()
-                        } else {
-                            host_title(&u)
-                        };
+                        if let Some(tab) = st.tabs.get_mut(a) {
+                            tab.url = u.clone();
+                            tab.title = if u == HOME_URL {
+                                "Beranda".to_string()
+                            } else {
+                                host_title(&u)
+                            };
+                        }
                         st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
@@ -357,8 +372,10 @@ fn main() -> wry::Result<()> {
                     {
                         let mut st = lock_state(&state);
                         let a = st.active;
-                        st.tabs[a].url = home.clone();
-                        st.tabs[a].title = "Beranda".to_string();
+                        if let Some(tab) = st.tabs.get_mut(a) {
+                            tab.url = home.clone();
+                            tab.title = "Beranda".to_string();
+                        }
                         st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
@@ -489,8 +506,10 @@ fn main() -> wry::Result<()> {
                     {
                         let mut st = lock_state(&state);
                         let a = st.active;
-                        st.tabs[a].url = home.clone();
-                        st.tabs[a].title = "Beranda".to_string();
+                        if let Some(tab) = st.tabs.get_mut(a) {
+                            tab.url = home.clone();
+                            tab.title = "Beranda".to_string();
+                        }
                         st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
@@ -512,8 +531,7 @@ fn main() -> wry::Result<()> {
                     let _ = content.evaluate_script("window.print()");
                 }
                 UiCmd::Find(q) => {
-                    let q = q.replace('\\', "\\\\").replace('\'', "\\'");
-                    let js = format!("try{{window.find('{}');}}catch(e){{}}", q);
+                    let js = format!("try{{window.find({});}}catch(e){{}}", js_str(&q));
                     let _ = content.evaluate_script(&js);
                 }
                 UiCmd::MenuOpen => {
@@ -533,7 +551,7 @@ fn main() -> wry::Result<()> {
                     });
                 }
                 UiCmd::Inspect => {
-                    let _ = content.open_devtools();
+                    content.open_devtools();
                 }
                 UiCmd::DownloadCancel(id) => {
                     #[cfg(target_os = "windows")]
@@ -542,8 +560,9 @@ fn main() -> wry::Result<()> {
                     let _ = id;
                 }
                 UiCmd::OpenPath(p) => {
-                    if !p.is_empty() {
-                        let _ = std::process::Command::new("explorer.exe").arg(&p).spawn();
+                    let p = p.trim();
+                    if !p.is_empty() && std::path::Path::new(p).exists() {
+                        let _ = std::process::Command::new("explorer.exe").arg(p).spawn();
                     }
                 }
                 UiCmd::StoreLoad => {
@@ -552,7 +571,6 @@ fn main() -> wry::Result<()> {
                 }
                 UiCmd::CheckUpdate => {
                     let proxy2 = proxy.clone();
-                    let bar2 = bar.clone();
                     std::thread::spawn(move || {
                         // local manifest
                         let local_path = store_file("update.json");
@@ -566,17 +584,11 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         // remote manifest URL from settings.json
-                        let mut remote = String::new();
                         let settings_path = store_file("settings.json");
-                        if let Ok(s) = std::fs::read_to_string(&settings_path) {
-                            let pat = "\"updateUrl\":\"";
-                            if let Some(i) = s.find(pat) {
-                                let rest = &s[i + pat.len()..];
-                                if let Some(j) = rest.find('"') {
-                                    remote = rest[..j].replace("\\/", "/");
-                                }
-                            }
-                        }
+                        let remote = std::fs::read_to_string(&settings_path)
+                            .ok()
+                            .map(|s| pick_json_string(&s, "updateUrl"))
+                            .unwrap_or_default();
                         if remote.trim().is_empty() {
                             let _ = proxy2.send_event(UiCmd::UpdateManifest(
                                 "STATUS:URL pembaruan belum diatur. Isi URL manifest di Setelan."
@@ -587,10 +599,10 @@ fn main() -> wry::Result<()> {
                         match fetch_update_manifest(&remote) {
                             Ok((v, dl, notes)) => {
                                 let json = format!(
-                                    "{{\"version\":\"{}\",\"url\":\"{}\",\"notes\":\"{}\"}}",
-                                    v.replace('"', ""),
-                                    dl.replace('"', ""),
-                                    notes.replace('"', "'")
+                                    "{{\"version\":{},\"url\":{},\"notes\":{}}}",
+                                    js_str(&v),
+                                    js_str(&dl),
+                                    js_str(&notes)
                                 );
                                 let _ = proxy2.send_event(UiCmd::UpdateManifest(format!(
                                     "REMOTE:{}",
@@ -598,7 +610,7 @@ fn main() -> wry::Result<()> {
                                 )));
                             }
                             Err(e) => {
-                                let msg = e.replace('"', "'").replace('\n', " ");
+                                let msg = e.replace('\n', " ");
                                 let _ = proxy2.send_event(UiCmd::UpdateManifest(format!(
                                     "STATUS:Gagal cek pembaruan: {}",
                                     msg
@@ -606,7 +618,6 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     });
-                    let _ = bar2; // keep clone alive in scope
                 }
                 UiCmd::DownloadUpdate(url) => {
                     let u = url.trim().to_string();
@@ -621,14 +632,14 @@ fn main() -> wry::Result<()> {
                 UiCmd::UpdateManifest(payload) => {
                     if let Some(json) = payload.strip_prefix("LOCAL:") {
                         let js = format!(
-                            "window.__applyLocalUpdateManifest&&window.__applyLocalUpdateManifest({});",
-                            json
+                            "try{{window.__applyLocalUpdateManifest&&window.__applyLocalUpdateManifest(JSON.parse({}));}}catch(e){{}}",
+                            js_str(json)
                         );
                         let _ = bar.evaluate_script(&js);
                     } else if let Some(json) = payload.strip_prefix("REMOTE:") {
                         let js = format!(
-                            "window.__applyRemoteUpdateManifest&&window.__applyRemoteUpdateManifest({});",
-                            json
+                            "try{{window.__applyRemoteUpdateManifest&&window.__applyRemoteUpdateManifest(JSON.parse({}));}}catch(e){{}}",
+                            js_str(json)
                         );
                         let _ = bar.evaluate_script(&js);
                     } else if let Some(msg) = payload.strip_prefix("STATUS:") {
@@ -649,7 +660,9 @@ fn main() -> wry::Result<()> {
             },
             Event::NewEvents(_) => {
                 #[cfg(target_os = "windows")]
-                download::poll_downloads(&downloads, &bar);
+                if !downloads.borrow().is_empty() {
+                    download::poll_downloads(&downloads, &bar);
+                }
                 // Sapu tab background yang lewat batas tidur (event-driven).
                 let timeout = sleep_minutes.load(Ordering::Relaxed).saturating_mul(60);
                 let mut st = lock_state(&state);

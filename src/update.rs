@@ -30,10 +30,55 @@ pub fn cmp_ver(a: &str, b: &str) -> i32 {
     0
 }
 
+pub fn pick_json_string(json: &str, key: &str) -> String {
+    let needle = format!("\"{}\"", key);
+    let Some(mut idx) = json.find(&needle) else {
+        return String::new();
+    };
+    idx += needle.len();
+    let bytes = json.as_bytes();
+    while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+        idx += 1;
+    }
+    if idx >= bytes.len() || bytes[idx] != b':' {
+        return String::new();
+    }
+    idx += 1;
+    while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+        idx += 1;
+    }
+    if idx >= bytes.len() || bytes[idx] != b'"' {
+        return String::new();
+    }
+    let rest = &json[idx + 1..];
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => break,
+            '\\' => match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('/') => out.push('/'),
+                Some('n') => out.push(' '),
+                Some('r') => {}
+                Some('t') => out.push(' '),
+                Some(other) => out.push(other),
+                None => break,
+            },
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 pub fn fetch_update_manifest(url: &str) -> Result<(String, String, String), String> {
     let u = url.trim();
     if u.is_empty() {
         return Err("URL pembaruan belum diatur".into());
+    }
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("URL pembaruan harus diawali http:// atau https://".into());
     }
     let script = format!(
         "$ErrorActionPreference='Stop'; $u='{}'; $r=Invoke-RestMethod -Uri $u -UseBasicParsing; $v=@($r.version,$r.latest | Where-Object {{ $_ }}) | Select-Object -First 1; $d=@($r.url,$r.download,$r.download_url | Where-Object {{ $_ }}) | Select-Object -First 1; $n=$r.notes; [pscustomobject]@{{version=[string]$v;url=[string]$d;notes=[string]$n}} | ConvertTo-Json -Compress",
@@ -63,19 +108,9 @@ pub fn fetch_update_manifest(url: &str) -> Result<(String, String, String), Stri
         });
     }
     let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    fn pick(json: &str, key: &str) -> String {
-        let pat = format!("\"{}\":\"", key);
-        if let Some(i) = json.find(&pat) {
-            let rest = &json[i + pat.len()..];
-            if let Some(j) = rest.find('"') {
-                return rest[..j].replace("\\/", "/").replace("\\n", " ");
-            }
-        }
-        String::new()
-    }
-    let v = pick(&body, "version");
-    let d = pick(&body, "url");
-    let n = pick(&body, "notes");
+    let v = pick_json_string(&body, "version");
+    let d = pick_json_string(&body, "url");
+    let n = pick_json_string(&body, "notes");
     if v.is_empty() {
         return Err("manifest pembaruan tidak valid".into());
     }

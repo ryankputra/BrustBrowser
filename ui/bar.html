@@ -545,7 +545,8 @@
     document.getElementById('forward').addEventListener('click', () => send('forward'));
     document.getElementById('reload').addEventListener('click', () => send('reload'));
     document.getElementById('home').addEventListener('click', () => {
-      const hm = localStorage.getItem('brust_home') || 'google';
+      let hm = 'google';
+      try { hm = localStorage.getItem('brust_home') || 'google'; } catch(e) {}
       if (hm === 'google') send('go:https://www.google.com/');
       else send('home');
     });
@@ -669,7 +670,7 @@
       const h = getHistory().filter(it => !q || it.url.toLowerCase().includes(q));
       list.innerHTML = '';
       if (!h.length) { list.innerHTML = '<div class="empty">Belum ada riwayat.</div>'; return; }
-      h.slice(0,60).forEach((it, idx) => {
+      h.slice(0,60).forEach((it) => {
         const row = document.createElement('div');
         row.className = 'list-item';
         row.innerHTML = '<div class="li-main"><div class="li-title"></div><div class="li-url"></div></div><button class="li-act" title="Hapus">' + ICON_TRASH + '</button>';
@@ -746,7 +747,6 @@
       toast(privateMode ? 'Mode pribadi aktif (riwayat tidak disimpan)' : 'Mode pribadi mati');
       const brand = document.querySelector('.brand span b');
       if (brand) brand.textContent = 'Brust';
-      const dot = document.querySelector('.dot');
       document.body.classList.toggle('private', privateMode);
       // update tab dots color handled by CSS
     }
@@ -841,11 +841,11 @@
 
     // downloads UI
     function saveDownloads() { persistStore('downloads', downloads.slice(0,60)); }
-    function fmtBytes(n) { n = Number(n)||0; if (n < 1024) return n + ' B'; if (n < 1048576) return (n/1024).toFixed(1) + ' KB'; if (n < 1073741824) return (n/1048576).toFixed(1) + ' MB'; return (n/1073741824).toFixed(2) + ' GB'; }
+    function fmtBytes(n) { n = Math.max(0, Number(n)||0); if (n < 1024) return n + ' B'; if (n < 1048576) return (n/1024).toFixed(1) + ' KB'; if (n < 1073741824) return (n/1048576).toFixed(1) + ' MB'; return (n/1073741824).toFixed(2) + ' GB'; }
     function dlPercent(d) { if (!d.total) return 0; return Math.max(0, Math.min(100, (d.received / d.total) * 100)); }
     function dlMeta(d) {
-      if (d.state === 'done') return (d.total ? fmtBytes(d.total) + ' ? ' : '') + 'Selesai';
-      if (d.state === 'failed') return 'Gagal' + (d.received ? ' ? ' + fmtBytes(d.received) : '');
+      if (d.state === 'done') return (d.total ? fmtBytes(d.total) + ' · ' : '') + 'Selesai';
+      if (d.state === 'failed') return 'Gagal' + (d.received ? ' · ' + fmtBytes(d.received) : '');
       if (d.total) return fmtBytes(d.received) + ' / ' + fmtBytes(d.total) + ' (' + Math.floor(dlPercent(d)) + '%)';
       if (d.received) return fmtBytes(d.received);
       return 'Mengunduh...';
@@ -886,8 +886,8 @@
       if (i >= 0) { downloads[i] = Object.assign({}, downloads[i], rec); }
       else { downloads.unshift(rec); }
       if (downloads.length > 60) downloads = downloads.slice(0,60);
-      saveDownloads();
-      renderDownloads();
+      if (ev.state !== 'progress') saveDownloads();
+      if (downloadsModal.classList.contains('show')) renderDownloads();
       if (ev.state === 'done') toast('Unduhan selesai: ' + (ev.name||'file'));
       if (ev.state === 'failed') toast('Unduhan gagal: ' + (ev.name||'file'));
     };
@@ -900,7 +900,7 @@
         if (s && Array.isArray(s.bookmarks)) { localStorage.setItem('brust_bookmarks', JSON.stringify(s.bookmarks)); }
         if (s && Array.isArray(s.downloads)) { downloads = s.downloads; renderDownloads(); }
         if (s && s.settings && typeof s.settings === 'object') {
-          if (typeof s.settings.zoom === 'number') { zoom = s.settings.zoom; document.getElementById('zoomVal').textContent=zoom+'%'; document.getElementById('setZoomVal').textContent=zoom+'%'; send('zoom:' + zoom); }
+          if (typeof s.settings.zoom === 'number') { zoom = Math.max(50, Math.min(200, Math.round(s.settings.zoom))); document.getElementById('zoomVal').textContent=zoom+'%'; document.getElementById('setZoomVal').textContent=zoom+'%'; send('zoom:' + zoom); }
           if (typeof s.settings.shield === 'boolean') { setShield(s.settings.shield); }
           if (typeof s.settings.mem === 'boolean') { setMem(s.settings.mem); }
           if (typeof s.settings.sleep === 'number') { setSleep(s.settings.sleep); }
@@ -923,6 +923,7 @@
     };
 
     // menu actions
+    document.querySelectorAll('.menu .mi').forEach((el) => {
       el.addEventListener('click', () => {
         const act = el.getAttribute('data-act');
         switch(act) {

@@ -103,6 +103,11 @@ pub fn normalize_url(input: &str) -> String {
     if t.contains('.') && !t.contains(' ') {
         return format!("https://{}", t);
     }
+    if (t == "localhost" || t.starts_with("localhost:") || t.starts_with("localhost/"))
+        && !t.contains(' ')
+    {
+        return format!("http://{}", t);
+    }
     let q = url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>();
     format!("https://www.google.com/search?q={}", q)
 }
@@ -156,6 +161,8 @@ pub fn js_str(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
             c if c.is_control() => {}
             c => out.push(c),
         }
