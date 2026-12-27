@@ -1,5 +1,5 @@
-﻿{
-  "version": "0.1.0",
+{
+  "version": "0.2.0",
   "url": "https://github.com/ryankputra/BrustBrowser/releases/latest/download/BrustBrowser-win64.zip",
-  "notes": "Rilis awal Brust Browser (Windows x64). Paket berisi brust-browser.exe + WebView2Loader.dll."
+  "notes": "Tema Light/Dark, perpindahan tab smooth, banner notifikasi update, ikon taskbar, optimasi hemat RAM, dan perbaikan bug."
 }

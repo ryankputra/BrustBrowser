@@ -1,6 +1,6 @@
-﻿[package]
+[package]
 name = "brust-browser"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Lightweight Rust browser shell (WebView2) with Brave-like UI"
 license = "MIT"
