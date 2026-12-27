@@ -18,6 +18,12 @@ pub enum UiCmd {
     Shield(bool),
     MemSaver(bool),
     Theme(String),
+    ShieldEdit,
+    ShieldReload,
+    NewPrivateWindow,
+    NewProfile(String),
+    ExportData,
+    ImportData,
     ClearData,
     OpenDownloads,
     PrintPage,
@@ -70,6 +76,9 @@ pub fn parse_cmd(s: &str) -> Option<UiCmd> {
     if let Some(u) = s.strip_prefix("download-update:") {
         return Some(UiCmd::DownloadUpdate(u.to_string()));
     }
+    if let Some(name) = s.strip_prefix("new-profile:") {
+        return Some(UiCmd::NewProfile(name.to_string()));
+    }
     if s == "check-update" || s.starts_with("check-update:") {
         return Some(UiCmd::CheckUpdate);
     }
@@ -85,6 +94,11 @@ pub fn parse_cmd(s: &str) -> Option<UiCmd> {
         "mem:off" => Some(UiCmd::MemSaver(false)),
         "theme:light" => Some(UiCmd::Theme("light".to_string())),
         "theme:dark" => Some(UiCmd::Theme("dark".to_string())),
+        "shield:edit" => Some(UiCmd::ShieldEdit),
+        "shield:reload" => Some(UiCmd::ShieldReload),
+        "new-private" => Some(UiCmd::NewPrivateWindow),
+        "export-data" => Some(UiCmd::ExportData),
+        "import-data" => Some(UiCmd::ImportData),
         "clear-data" => Some(UiCmd::ClearData),
         "open-downloads" => Some(UiCmd::OpenDownloads),
         "print" => Some(UiCmd::PrintPage),

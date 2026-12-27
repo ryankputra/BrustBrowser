@@ -2,14 +2,90 @@
 
 pub const MAX_TABS: usize = 50;
 
-pub fn app_dir() -> std::path::PathBuf {
+use std::sync::OnceLock;
+
+struct RuntimeDirs {
+    profile_dir: std::path::PathBuf,
+    private_mode: bool,
+    profile_name: String,
+}
+
+static RUNTIME_DIRS: OnceLock<RuntimeDirs> = OnceLock::new();
+
+pub fn sanitize_profile_name(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(32)
+        .collect()
+}
+
+pub fn init_runtime_from_args() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut private_mode = false;
+    let mut profile_name = String::new();
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--private" | "--incognito" => private_mode = true,
+            "--profile" => {
+                if let Some(n) = args.get(i + 1) {
+                    profile_name = sanitize_profile_name(n);
+                    i += 1;
+                }
+            }
+            other => {
+                if let Some(n) = other.strip_prefix("--profile=") {
+                    profile_name = sanitize_profile_name(n);
+                }
+            }
+        }
+        i += 1;
+    }
+    let root = base_app_dir();
+    let profile_dir = if private_mode {
+        std::env::temp_dir().join(format!("BrustBrowser-private-{}", std::process::id()))
+    } else if !profile_name.is_empty() && profile_name != "default" {
+        root.join("profiles").join(&profile_name)
+    } else {
+        root
+    };
+    let _ = RUNTIME_DIRS.set(RuntimeDirs {
+        profile_dir,
+        private_mode,
+        profile_name,
+    });
+}
+
+pub fn is_private_mode() -> bool {
+    RUNTIME_DIRS.get().map(|d| d.private_mode).unwrap_or(false)
+}
+
+pub fn active_profile_name() -> String {
+    RUNTIME_DIRS
+        .get()
+        .map(|d| d.profile_name.clone())
+        .unwrap_or_default()
+}
+
+pub fn base_app_dir() -> std::path::PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     base.join("BrustBrowser")
 }
 
+pub fn app_dir() -> std::path::PathBuf {
+    RUNTIME_DIRS
+        .get()
+        .map(|d| d.profile_dir.clone())
+        .unwrap_or_else(base_app_dir)
+}
+
 pub fn store_file(name: &str) -> std::path::PathBuf {
+    // update.json & blocklist.txt tetap dibagikan lintas profil
+    if name == "update.json" || name == "blocklist.txt" {
+        return base_app_dir().join(name);
+    }
     app_dir().join(name)
 }
 
@@ -19,6 +95,89 @@ pub fn data_dir() -> std::path::PathBuf {
 
 pub fn session_file() -> std::path::PathBuf {
     app_dir().join("session.txt")
+}
+
+pub fn cleanup_private_dir() {
+    if is_private_mode() {
+        let _ = std::fs::remove_dir_all(app_dir());
+    }
+}
+
+pub fn load_custom_blocklist() -> Vec<String> {
+    let path = store_file("blocklist.txt");
+    if !path.exists() {
+        let _ = std::fs::create_dir_all(base_app_dir());
+        let starter = "# Daftar domain tambahan untuk diblokir Shield Brust Browser
+# Satu domain per baris, baris diawali # diabaikan.
+# Contoh:
+# ads.example.com
+";
+        let _ = std::fs::write(&path, starter);
+        return Vec::new();
+    }
+    std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_lowercase())
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.contains(' '))
+        .take(5000)
+        .collect()
+}
+
+pub fn downloads_dir() -> std::path::PathBuf {
+    std::env::var_os("USERPROFILE")
+        .map(|p| std::path::PathBuf::from(p).join("Downloads"))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+pub fn export_backup() -> Result<std::path::PathBuf, String> {
+    let read_or = |name: &str, fallback: &str| {
+        std::fs::read_to_string(store_file(name))
+            .ok()
+            .filter(|x| {
+                let t = x.trim_start();
+                t.starts_with('[') || t.starts_with('{')
+            })
+            .unwrap_or_else(|| fallback.to_string())
+    };
+    let bookmarks = read_or("bookmarks.json", "[]");
+    let history = read_or("history.json", "[]");
+    let settings = read_or("settings.json", "{}");
+    let combined = format!(
+        "{{\n  \"bookmarks\": {},\n  \"history\": {},\n  \"settings\": {}\n}}\n",
+        bookmarks.trim(),
+        history.trim(),
+        settings.trim()
+    );
+    let out = downloads_dir().join("brust-backup.json");
+    std::fs::write(&out, combined).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+pub fn import_backup() -> Result<(), String> {
+    let path = downloads_dir().join("brust-backup.json");
+    if !path.exists() {
+        return Err("File brust-backup.json tidak ditemukan di folder Downloads".into());
+    }
+    let _raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let script = format!(
+        "$ErrorActionPreference='Stop'; $j=Get-Content -Raw -Encoding UTF8 -LiteralPath '{}'|ConvertFrom-Json; $dir='{}'; New-Item -ItemType Directory -Force -Path $dir|Out-Null; if($null -ne $j.bookmarks){{($j.bookmarks|ConvertTo-Json -Depth 12 -Compress)|Set-Content -Encoding UTF8 (Join-Path $dir 'bookmarks.json')}}; if($null -ne $j.history){{($j.history|ConvertTo-Json -Depth 12 -Compress)|Set-Content -Encoding UTF8 (Join-Path $dir 'history.json')}}; if($null -ne $j.settings){{($j.settings|ConvertTo-Json -Depth 12 -Compress)|Set-Content -Encoding UTF8 (Join-Path $dir 'settings.json')}}",
+        path.to_string_lossy().replace("'", "''"),
+        app_dir().to_string_lossy().replace("'", "''")
+    );
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("Format brust-backup.json tidak valid".into());
+    }
+    Ok(())
 }
 
 fn clean_field(s: &str) -> String {
@@ -118,6 +277,9 @@ pub fn decode_session(text: &str) -> Option<BrowserState> {
 }
 
 pub fn save_session(st: &BrowserState) {
+    if is_private_mode() {
+        return;
+    }
     let path = session_file();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -129,12 +291,18 @@ pub fn save_session(st: &BrowserState) {
 }
 
 pub fn load_session() -> Option<BrowserState> {
+    if is_private_mode() {
+        return None;
+    }
     let text = std::fs::read_to_string(session_file()).ok()?;
     decode_session(&text)
 }
 
 pub fn save_json(file: &str, json: &str) {
-    if json.len() > 2 * 1024 * 1024 {
+    if is_private_mode() {
+        return;
+    }
+    if json.len() > 8 * 1024 * 1024 {
         return;
     }
     let t = json.trim_start();

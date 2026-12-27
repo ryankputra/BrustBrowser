@@ -9,7 +9,7 @@ mod update;
 mod download;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use tao::{
     dpi::{LogicalPosition, LogicalSize, Size},
@@ -37,9 +37,9 @@ use state::{
     host_title, js_str, load_home_js, lock_state, normalize_url, now_secs, parse_cmd, BrowserState,
     Tab, UiCmd, HOME_HTML, HOME_URL,
 };
-use store::{data_dir, load_session, save_json, save_session, store_file, store_load_js};
+use store::{active_profile_name, cleanup_private_dir, data_dir, export_backup, import_backup, init_runtime_from_args, is_private_mode, load_custom_blocklist, load_session, sanitize_profile_name, save_json, save_session, store_file, store_load_js};
 use ui_assets::{make_icon, BAR_HTML};
-use update::{fetch_update_manifest, pick_json_string};
+use update::{fetch_update_manifest, install_update_from_url, pick_json_string};
 
 const AD_HIDE_JS: &str = r#"(function(){if(document.getElementById('__brust_ad'))return;var s=document.createElement('style');s.id='__brust_ad';s.textContent='[id*="google_ads"],[class*="google_ads"],ins.adsbygoogle,iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="googleadservices"],[aria-label="Ads"],[data-ad],[data-ads],.adsbygoogle,div[id^="div-gpt-ad"]{display:none!important}';(document.head||document.documentElement).appendChild(s);})();"#;
 
@@ -47,6 +47,8 @@ const BLOCKED_HOSTS: &[&str] = &[
     "doubleclick.net",
     "googlesyndication.com",
     "googleadservices.com",
+    "google-analytics.com",
+    "googletagmanager.com",
     "adservice.google.",
     "taboola.com",
     "outbrain.com",
@@ -64,12 +66,32 @@ const BLOCKED_HOSTS: &[&str] = &[
     "bluekai.com",
     "adcolony.com",
     "popads.net",
+    "popcash.net",
     "propellerads.com",
+    "exoclick.com",
+    "mgid.com",
+    "revcontent.com",
     "adsrvr.org",
     "advertising.com",
+    "amazon-adsystem.com",
+    "hotjar.com",
+    "clarity.ms",
+    "mixpanel.com",
+    "amplitude.com",
+    "segment.io",
+    "ads-twitter.com",
+    "connect.facebook.net",
 ];
 
-fn is_blocked(url: &str) -> bool {
+fn host_matches_rule(host: &str, rule: &str) -> bool {
+    if rule.ends_with('.') {
+        host.starts_with(rule)
+    } else {
+        host == rule || host.ends_with(&format!(".{rule}"))
+    }
+}
+
+fn is_blocked(url: &str, custom: &[String]) -> bool {
     let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
@@ -77,13 +99,58 @@ fn is_blocked(url: &str) -> bool {
         return false;
     };
     let host = host.to_lowercase();
-    BLOCKED_HOSTS.iter().any(|d| {
-        if d.ends_with('.') {
-            host.starts_with(d)
-        } else {
-            host == *d || host.ends_with(&format!(".{d}"))
+    BLOCKED_HOSTS.iter().any(|d| host_matches_rule(&host, d))
+        || custom.iter().any(|d| host_matches_rule(&host, d))
+}
+
+#[cfg(target_os = "windows")]
+fn has_webview2_runtime() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let keys = [
+        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    ];
+    for k in keys {
+        let out = std::process::Command::new("reg")
+            .args(["query", k, "/v", "pv"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        if let Ok(o) = out {
+            if o.status.success() {
+                let s = String::from_utf8_lossy(&o.stdout);
+                if s.contains("REG_SZ") && !s.contains("0.0.0.0") {
+                    return true;
+                }
+            }
         }
-    })
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
+fn prompt_install_webview2() {
+    extern "system" {
+        fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, utype: u32) -> i32;
+    }
+    let text: Vec<u16> = "Brust Browser memerlukan Microsoft Edge WebView2 Runtime yang belum terpasang di Windows ini.\n\nBuka halaman unduhan resmi Microsoft sekarang?"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let caption: Vec<u16> = "Brust Browser - WebView2 Runtime"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    const MB_YESNO: u32 = 0x0000_0004;
+    const MB_ICONWARNING: u32 = 0x0000_0030;
+    const IDYES: i32 = 6;
+    let res = unsafe { MessageBoxW(0, text.as_ptr(), caption.as_ptr(), MB_YESNO | MB_ICONWARNING) };
+    if res == IDYES {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg("https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+            .spawn();
+    }
 }
 
 const DEFAULT_UPDATE_URL: &str =
@@ -178,12 +245,30 @@ fn apply_taskbar_icon(window: &tao::window::Window) {
 static NEXT_DL_ID: AtomicU64 = AtomicU64::new(1);
 
 fn main() -> wry::Result<()> {
+    init_runtime_from_args();
+    #[cfg(target_os = "windows")]
+    if !has_webview2_runtime() {
+        prompt_install_webview2();
+        return Ok(());
+    }
     let event_loop = EventLoopBuilder::<UiCmd>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let _ = std::fs::create_dir_all(data_dir());
+    let custom_blocklist = Arc::new(RwLock::new(load_custom_blocklist()));
+    let shield_blocked = Arc::new(AtomicU64::new(0));
+    let win_title = if is_private_mode() {
+        "Brust - Mode Pribadi".to_string()
+    } else {
+        let prof = active_profile_name();
+        if prof.is_empty() || prof == "default" {
+            "Brust - Light Browser".to_string()
+        } else {
+            format!("Brust - Profil {prof}")
+        }
+    };
 
     let mut builder = WindowBuilder::new()
-        .with_title("Brust - Light Browser")
+        .with_title(win_title)
         .with_inner_size(Size::Logical(LogicalSize::new(1200.0, 800.0)));
     if let Some(icon) = make_icon() {
         builder = builder.with_window_icon(Some(icon));
@@ -237,9 +322,23 @@ fn main() -> wry::Result<()> {
             let state = state.clone();
             let proxy = proxy.clone();
             let shield_on = shield_on.clone();
+            let custom_blocklist = custom_blocklist.clone();
+            let shield_blocked = shield_blocked.clone();
+            let bar_proxy_blk = proxy.clone();
             move |url: String| {
-                if shield_on.load(Ordering::Relaxed) && is_blocked(&url) {
-                    return false;
+                if shield_on.load(Ordering::Relaxed) {
+                    let blocked = custom_blocklist
+                        .read()
+                        .map(|list| is_blocked(&url, &list))
+                        .unwrap_or_else(|_| is_blocked(&url, &[]));
+                    if blocked {
+                        let n = shield_blocked.fetch_add(1, Ordering::Relaxed) + 1;
+                        let _ = bar_proxy_blk.send_event(UiCmd::UpdateManifest(format!(
+                            "SHIELD_COUNT:{}",
+                            n
+                        )));
+                        return false;
+                    }
                 }
                 // Map internal/home navigations to clean home URL
                 let lower = url.to_lowercase();
@@ -797,17 +896,101 @@ fn main() -> wry::Result<()> {
                         }
                     });
                 }
+                UiCmd::ShieldEdit => {
+                    let p = store_file("blocklist.txt");
+                    if !p.exists() {
+                        let _ = load_custom_blocklist();
+                    }
+                    let _ = std::process::Command::new("notepad.exe").arg(&p).spawn();
+                }
+                UiCmd::ShieldReload => {
+                    let list = load_custom_blocklist();
+                    let count = list.len();
+                    if let Ok(mut guard) = custom_blocklist.write() {
+                        *guard = list;
+                    }
+                    let js = format!(
+                        "window.toast&&window.toast('Blocklist dimuat: {} domain kustom');",
+                        count
+                    );
+                    let _ = bar.evaluate_script(&js);
+                }
+                UiCmd::NewPrivateWindow => {
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe).arg("--private").spawn();
+                    }
+                }
+                UiCmd::NewProfile(raw) => {
+                    let name = sanitize_profile_name(&raw);
+                    if !name.is_empty() {
+                        if let Ok(exe) = std::env::current_exe() {
+                            let _ = std::process::Command::new(exe)
+                                .args(["--profile", &name])
+                                .spawn();
+                            let js = format!(
+                                "window.toast&&window.toast('Membuka profil {}');",
+                                name
+                            );
+                            let _ = bar.evaluate_script(&js);
+                        }
+                    }
+                }
+                UiCmd::ExportData => {
+                    let msg = match export_backup() {
+                        Ok(path) => format!("Backup disimpan ke {}", path.file_name().and_then(|s| s.to_str()).unwrap_or("brust-backup.json")),
+                        Err(e) => format!("Gagal backup: {}", e),
+                    };
+                    let js = format!("window.toast&&window.toast({});", js_str(&msg));
+                    let _ = bar.evaluate_script(&js);
+                }
+                UiCmd::ImportData => {
+                    match import_backup() {
+                        Ok(()) => {
+                            let _ = bar.evaluate_script(&store_load_js());
+                    if is_private_mode() {
+                        let _ = bar.evaluate_script("window.__setPrivateMode&&window.__setPrivateMode(true);");
+                    }
+                            let _ = bar.evaluate_script("window.toast&&window.toast('Backup berhasil dipulihkan');");
+                        }
+                        Err(e) => {
+                            let js = format!("window.toast&&window.toast({});", js_str(&format!("Gagal pulihkan: {e}")));
+                            let _ = bar.evaluate_script(&js);
+                        }
+                    }
+                }
                 UiCmd::DownloadUpdate(url) => {
                     let u = url.trim().to_string();
                     if u.starts_with("http://") || u.starts_with("https://") {
-                        let _ = content.load_url(&u);
-                        let js = "window.toast&&window.toast('Mengunduh pembaruan...');window.openDownloads&&window.openDownloads();".to_string();
-                        let _ = bar.evaluate_script(&js);
+                        let _ = bar.evaluate_script("window.toast&&window.toast('Mengunduh & memasang pembaruan...');window.__setUpdateStatus&&window.__setUpdateStatus('Mengunduh & memasang pembaruan otomatis...');");
+                        let proxy2 = proxy.clone();
+                        std::thread::spawn(move || match install_update_from_url(&u) {
+                            Ok(()) => {
+                                let _ = proxy2.send_event(UiCmd::UpdateManifest(
+                                    "STATUS:Pembaruan siap! Aplikasi akan restart otomatis...".to_string(),
+                                ));
+                                std::thread::sleep(std::time::Duration::from_millis(600));
+                                let _ = proxy2.send_event(UiCmd::Exit);
+                            }
+                            Err(e) => {
+                                let msg = e.replace("\n", " ");
+                                let _ = proxy2.send_event(UiCmd::UpdateManifest(format!(
+                                    "STATUS:Auto-update gagal: {}",
+                                    msg
+                                )));
+                            }
+                        });
                     } else if !u.is_empty() {
                         let _ = std::process::Command::new("explorer.exe").arg(&u).spawn();
                     }
                 }
                 UiCmd::UpdateManifest(payload) => {
+                    if let Some(cnt) = payload.strip_prefix("SHIELD_COUNT:") {
+                        let js = format!(
+                            "window.__setShieldCount&&window.__setShieldCount({});",
+                            cnt.trim().parse::<u64>().unwrap_or(0)
+                        );
+                        let _ = bar.evaluate_script(&js);
+                    } else 
                     if let Some(json) = payload.strip_prefix("LOCAL:") {
                         let js = format!(
                             "try{{window.__applyLocalUpdateManifest&&window.__applyLocalUpdateManifest(JSON.parse({}));}}catch(e){{}}",
@@ -832,6 +1015,7 @@ fn main() -> wry::Result<()> {
                     if let Ok(st) = state.lock() {
                         save_session(&st);
                     }
+                    cleanup_private_dir();
                     exiting = true;
                     *control_flow = ControlFlow::Exit;
                 }

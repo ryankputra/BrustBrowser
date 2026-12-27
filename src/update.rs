@@ -117,6 +117,75 @@ pub fn fetch_update_manifest(url: &str) -> Result<(String, String, String), Stri
     Ok((v, d, n))
 }
 
+
+/// Unduh paket zip rilis, ekstrak dengan aman, buat script pengganti, lalu jalankan terpisah.
+/// Pemanggil harus keluar dari aplikasi setelah fungsi ini mengembalikan Ok(()).
+pub fn install_update_from_url(url: &str) -> Result<(), String> {
+    let u = url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("URL pembaruan tidak valid".into());
+    }
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe_dir = current_exe
+        .parent()
+        .ok_or_else(|| "Folder aplikasi tidak ditemukan".to_string())?;
+    let exe_name = current_exe
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("brust-browser.exe");
+
+    let script = format!(
+        r#"$ErrorActionPreference='Stop';
+$zip=Join-Path $env:TEMP 'brust-update.zip';
+$stage=Join-Path $env:TEMP 'brust-update-stage';
+if(Test-Path $zip){{Remove-Item $zip -Force}};
+if(Test-Path $stage){{Remove-Item $stage -Recurse -Force}};
+Invoke-WebRequest -Uri '{}' -OutFile $zip -UseBasicParsing;
+Add-Type -AssemblyName System.IO.Compression.FileSystem;
+[System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage);
+$newExe=Get-ChildItem -Path $stage -Filter 'brust-browser.exe' -Recurse | Select-Object -First 1;
+if(-not $newExe){{throw 'brust-browser.exe tidak ditemukan di dalam zip'}};
+$srcDir=$newExe.DirectoryName;
+$dest='{}';
+$cmdPath=Join-Path $env:TEMP 'brust-apply-update.cmd';
+$lines=@(
+  '@echo off',
+  'timeout /t 2 /nobreak >nul',
+  ('copy /y "' + (Join-Path $srcDir 'brust-browser.exe') + '" "' + (Join-Path $dest '{}') + '" >nul'),
+  ('if exist "' + (Join-Path $srcDir 'WebView2Loader.dll') + '" copy /y "' + (Join-Path $srcDir 'WebView2Loader.dll') + '" "' + (Join-Path $dest 'WebView2Loader.dll') + '" >nul'),
+  ('if exist "' + (Join-Path $srcDir 'brust.ico') + '" copy /y "' + (Join-Path $srcDir 'brust.ico') + '" "' + (Join-Path $dest 'brust.ico') + '" >nul'),
+  ('start "" "' + (Join-Path $dest '{}') + '"'),
+  ('rmdir /s /q "' + $stage + '" >nul 2>&1'),
+  ('del /f /q "' + $zip + '" >nul 2>&1'),
+  '(goto) 2>nul & del "%~f0"'
+);
+[System.IO.File]::WriteAllLines($cmdPath, $lines);
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmdPath + '"')) -WindowStyle Hidden"#,
+        u.replace("'", "''"),
+        exe_dir.to_string_lossy().replace("'", "''"),
+        exe_name,
+        exe_name
+    );
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if e.is_empty() {
+            "gagal mengunduh atau mengekstrak pembaruan".into()
+        } else {
+            e.chars().take(180).collect()
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::cmp_ver;

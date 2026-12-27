@@ -225,7 +225,7 @@
   <div class="backdrop" id="backdrop"></div>
   <div class="menu" id="menu" role="menu" aria-label="Menu utama">
     <div class="mi" data-act="newtab"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span><span class="lbl">Tab baru</span><span class="kbd">Ctrl+T</span></div>
-    <div class="mi" data-act="private"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5c2.5 0 4.7 1.7 5.8 3.5-1.1 1.8-3.3 3.5-5.8 3.5S3.3 7.8 2.2 6c1.1-1.8 3.3-3.5 5.8-3.5z"/><path d="M6.2 11.5 9.8 8"/></svg></span><span class="lbl">Mode pribadi</span><span class="kbd" id="privateBadge">Mati</span></div>
+    <div class="mi" data-act="private-win"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5c2.5 0 4.7 1.7 5.8 3.5-1.1 1.8-3.3 3.5-5.8 3.5S3.3 7.8 2.2 6c1.1-1.8 3.3-3.5 5.8-3.5z"/><path d="M6.2 11.5 9.8 8"/></svg></span><span class="lbl">Jendela pribadi baru</span><span class="kbd" id="privateBadge">Terisolasi</span></div>
     <div class="sep"></div>
     <div class="zoomrow">
       <div class="zlbl"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="3.5"/><path d="m9.7 9.7 2.8 2.8M5.5 7h3M7 5.5v3"/></svg></span><span>Zoom</span></div>
@@ -338,6 +338,27 @@
             <option value="30" selected>30 menit</option>
             <option value="60">60 menit</option>
           </select>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Daftar blokir kustom Shield</div><div class="d">Edit blocklist.txt untuk menambah domain iklan/tracker</div></div>
+          <div style="display:flex;gap:6px">
+            <button class="go" id="shieldEditBtn" style="background:#3a3a40;border:1px solid #555">Edit</button>
+            <button class="go" id="shieldReloadBtn" style="background:#3a3a40;border:1px solid #555">Muat ulang</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Backup & pulihkan data</div><div class="d">Simpan/pulihkan favorit, riwayat, dan setelan (Downloads\brust-backup.json)</div></div>
+          <div style="display:flex;gap:6px">
+            <button class="go" id="exportDataBtn" style="background:#3a3a40;border:1px solid #555">Export</button>
+            <button class="go" id="importDataBtn" style="background:#3a3a40;border:1px solid #555">Import</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="rt"><div class="t">Multi-profil</div><div class="d">Buka jendela dengan profil & sesi terpisah</div></div>
+          <div style="display:flex;gap:6px">
+            <input id="profileNameInput" class="sel" placeholder="nama-profil" style="width:120px">
+            <button class="go" id="openProfileBtn" style="background:#3a3a40;border:1px solid #555">Buka</button>
+          </div>
         </div>
         <div class="row">
           <div class="rt"><div class="t">Hapus data browsing</div><div class="d">Bersihkan cache/cookie sesi browsing</div></div>
@@ -796,6 +817,29 @@
       persistStore('settings', currentSettings());
       toast('Beranda disimpan');
     });
+    window.__setShieldCount = (n) => {
+      const btn = document.getElementById('shieldBtn');
+      const lbl = btn && btn.querySelector('.lbl');
+      if (btn) btn.title = 'Pemblokir iklan/tracker (' + (n || 0) + ' diblokir)';
+      if (lbl) lbl.textContent = n > 0 ? ('Shield ' + n) : 'Shield';
+    };
+    window.__setPrivateMode = (on) => {
+      privateMode = !!on;
+      document.body.classList.toggle('private', privateMode);
+      const pb = document.getElementById('privateBadge');
+      if (pb) pb.textContent = privateMode ? 'Aktif' : 'Terisolasi';
+    };
+    const _se = document.getElementById('shieldEditBtn'); if (_se) _se.addEventListener('click', () => { send('shield:edit'); toast('Membuka blocklist.txt'); });
+    const _sr = document.getElementById('shieldReloadBtn'); if (_sr) _sr.addEventListener('click', () => { send('shield:reload'); });
+    const _ex = document.getElementById('exportDataBtn'); if (_ex) _ex.addEventListener('click', () => { send('export-data'); });
+    const _im = document.getElementById('importDataBtn'); if (_im) _im.addEventListener('click', () => { send('import-data'); });
+    const _op = document.getElementById('openProfileBtn'); if (_op) _op.addEventListener('click', () => {
+      const inp = document.getElementById('profileNameInput');
+      const name = ((inp && inp.value) || '').trim();
+      if (!name) { toast('Isi nama profil dulu'); return; }
+      send('new-profile:' + name);
+      if (inp) inp.value = '';
+    });
     document.getElementById('setTheme').addEventListener('change', (e) => {
       setTheme(e.target.value);
       toast(theme === 'light' ? 'Tema terang aktif' : 'Tema gelap aktif');
@@ -981,6 +1025,7 @@
         const act = el.getAttribute('data-act');
         switch(act) {
           case 'newtab': closeMenu(); send('new-tab'); break;
+          case 'private-win': closeMenu(); send('new-private'); toast('Membuka jendela pribadi terisolasi'); break;
           case 'private': closeMenu(); togglePrivate(); break;
           case 'bookmarks': closeMenu(); openBookmarks(); break;
           case 'history': closeMenu(); openHistory(); break;
