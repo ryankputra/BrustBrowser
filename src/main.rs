@@ -8,7 +8,7 @@ mod update;
 #[cfg(target_os = "windows")]
 mod download;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tao::{
@@ -32,8 +32,8 @@ use windows::core::{Interface, PWSTR};
 use windows::Win32::System::WinRT::EventRegistrationToken;
 
 use state::{
-    host_title, js_str, load_home_js, lock_state, normalize_url, parse_cmd, BrowserState, Tab,
-    UiCmd, HOME_HTML, HOME_URL,
+    host_title, js_str, load_home_js, lock_state, normalize_url, now_secs, parse_cmd, BrowserState,
+    Tab, UiCmd, HOME_HTML, HOME_URL,
 };
 use store::{data_dir, load_session, save_session, store_file, store_load_js};
 use ui_assets::{make_icon, BAR_HTML};
@@ -108,6 +108,8 @@ fn main() -> wry::Result<()> {
     let init_url = lock_state(&state).active_url();
     let shield_on = Arc::new(AtomicBool::new(true));
     let menu_open = Arc::new(AtomicBool::new(false));
+    // Kebijakan tidur tab otomatis (menit); 0 = mati. Default 30 menit.
+    let sleep_minutes = Arc::new(AtomicU64::new(30));
 
     let content = WebViewBuilder::new_as_child(&window)
         .with_html(HOME_HTML)
@@ -138,6 +140,8 @@ fn main() -> wry::Result<()> {
                         } else {
                             host_title(&mapped)
                         };
+                        tab.last_active = now_secs();
+                        tab.sleeping = false;
                     }
                 }
                 let _ = proxy.send_event(UiCmd::Go(format!("__sync_only__{}", mapped)));
@@ -254,6 +258,7 @@ fn main() -> wry::Result<()> {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
+        let mut exiting = false;
 
         match event {
             Event::WindowEvent {
@@ -263,6 +268,7 @@ fn main() -> wry::Result<()> {
                 if let Ok(st) = state.lock() {
                     save_session(&st);
                 }
+                exiting = true;
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
@@ -304,6 +310,7 @@ fn main() -> wry::Result<()> {
                                 host_title(real)
                             };
                         }
+                        st.touch_active();
                         let js = format!("window.__setUrl && window.__setUrl({});", js_str(real));
                         let _ = bar.evaluate_script(&js);
                         let _ = bar.evaluate_script(&st.push_state_js());
@@ -321,6 +328,7 @@ fn main() -> wry::Result<()> {
                         } else {
                             host_title(&u)
                         };
+                        st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
                     }
@@ -351,6 +359,7 @@ fn main() -> wry::Result<()> {
                         let a = st.active;
                         st.tabs[a].url = home.clone();
                         st.tabs[a].title = "Beranda".to_string();
+                        st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
                     }
@@ -364,11 +373,9 @@ fn main() -> wry::Result<()> {
                     let home = HOME_URL.to_string();
                     {
                         let mut st = lock_state(&state);
-                        st.tabs.push(Tab {
-                            url: home.clone(),
-                            title: "Beranda".to_string(),
-                        });
+                        st.tabs.push(Tab::new(&home, "Beranda"));
                         st.active = st.tabs.len() - 1;
+                        st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
                     }
@@ -379,17 +386,23 @@ fn main() -> wry::Result<()> {
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                 }
                 UiCmd::SwitchTab(idx) => {
-                    let url = {
+                    let (url, woke) = {
                         let mut st = lock_state(&state);
                         if idx >= st.tabs.len() {
                             return;
                         }
                         st.active = idx;
+                        let woke = st.tabs[idx].sleeping;
+                        st.touch_active();
                         let u = st.tabs[idx].url.clone();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
-                        u
+                        (u, woke)
                     };
+                    if woke {
+                        // Tab dorman dimuat ulang dari URL tersimpan saat diklik.
+                        let _ = bar.evaluate_script("window.toast&&window.toast('Tab tidur dimuat ulang');");
+                    }
                     let js = format!("window.__setUrl && window.__setUrl({});", js_str(&url));
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
@@ -404,11 +417,9 @@ fn main() -> wry::Result<()> {
                     let url = {
                         let mut st = lock_state(&state);
                         if st.tabs.len() <= 1 {
-                            st.tabs[0] = Tab {
-                                url: HOME_URL.into(),
-                                title: "Beranda".into(),
-                            };
+                            st.tabs[0] = Tab::new(HOME_URL, "Beranda");
                             st.active = 0;
+                            st.touch_active();
                             let _ = bar.evaluate_script(&st.push_state_js());
                             save_session(&st);
                             st.tabs[0].url.clone()
@@ -419,6 +430,7 @@ fn main() -> wry::Result<()> {
                             if st.active >= st.tabs.len() {
                                 st.active = st.tabs.len() - 1;
                             }
+                            st.touch_active();
                             let u = st.tabs[st.active].url.clone();
                             let _ = bar.evaluate_script(&st.push_state_js());
                             save_session(&st);
@@ -434,6 +446,32 @@ fn main() -> wry::Result<()> {
                     } else {
                         let _ = content.load_url(&url);
                     }
+                }
+                UiCmd::PinTab(idx) => {
+                    let mut st = lock_state(&state);
+                    if let Some(tab) = st.tabs.get_mut(idx) {
+                        tab.pinned = !tab.pinned;
+                        let _ = bar.evaluate_script(&st.push_state_js());
+                        save_session(&st);
+                    }
+                }
+                UiCmd::SleepTab(idx) => {
+                    let mut st = lock_state(&state);
+                    let can = idx < st.tabs.len() && idx != st.active;
+                    if can {
+                        let tab = &mut st.tabs[idx];
+                        if !tab.pinned {
+                            tab.sleeping = true;
+                        }
+                    }
+                    let _ = bar.evaluate_script(&st.push_state_js());
+                    if can {
+                        save_session(&st);
+                        let _ = bar.evaluate_script("window.toast&&window.toast('Tab ditidurkan');");
+                    }
+                }
+                UiCmd::SleepTimer(minutes) => {
+                    sleep_minutes.store(minutes.min(24 * 60), Ordering::Relaxed);
                 }
                 UiCmd::Zoom(v) => {
                     let v = v.clamp(50, 200);
@@ -453,6 +491,7 @@ fn main() -> wry::Result<()> {
                         let a = st.active;
                         st.tabs[a].url = home.clone();
                         st.tabs[a].title = "Beranda".to_string();
+                        st.touch_active();
                         let _ = bar.evaluate_script(&st.push_state_js());
                         save_session(&st);
                     }
@@ -604,22 +643,44 @@ fn main() -> wry::Result<()> {
                     if let Ok(st) = state.lock() {
                         save_session(&st);
                     }
+                    exiting = true;
                     *control_flow = ControlFlow::Exit;
                 }
             },
             Event::NewEvents(_) => {
                 #[cfg(target_os = "windows")]
                 download::poll_downloads(&downloads, &bar);
+                // Sapu tab background yang lewat batas tidur (event-driven).
+                let timeout = sleep_minutes.load(Ordering::Relaxed).saturating_mul(60);
+                let mut st = lock_state(&state);
+                if st.sweep_sleep(now_secs(), timeout) {
+                    let _ = bar.evaluate_script(&st.push_state_js());
+                    save_session(&st);
+                }
             }
             _ => {}
         }
+        if exiting {
+            return;
+        }
+        // Jadwalkan event berikutnya saja: unduhan aktif (300ms) atau deadline tidur tab.
+        // Saat idle tidak ada timer aktif -> Wait murni (zero busy-polling).
+        let now = std::time::Instant::now();
+        let mut next: Option<std::time::Instant> = None;
         #[cfg(target_os = "windows")]
         {
             if downloads.borrow().iter().any(|d| !d.done) {
-                *control_flow = ControlFlow::WaitUntil(
-                    std::time::Instant::now() + std::time::Duration::from_millis(300),
-                );
+                next = Some(now + std::time::Duration::from_millis(300));
             }
+        }
+        let timeout = sleep_minutes.load(Ordering::Relaxed).saturating_mul(60);
+        if let Some(deadline_secs) = lock_state(&state).next_sleep_deadline(timeout) {
+            let wait_secs = deadline_secs.saturating_sub(now_secs()).max(1);
+            let at = now + std::time::Duration::from_secs(wait_secs);
+            next = Some(next.map_or(at, |cur| cur.min(at)));
+        }
+        if let Some(at) = next {
+            *control_flow = ControlFlow::WaitUntil(at);
         }
     });
 }

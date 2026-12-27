@@ -1,4 +1,6 @@
-﻿use crate::state::{host_title, js_str, BrowserState, Tab};
+﻿use crate::state::{host_title, js_str, now_secs, BrowserState, Tab};
+
+pub const MAX_TABS: usize = 50;
 
 pub fn app_dir() -> std::path::PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
@@ -19,48 +21,65 @@ pub fn session_file() -> std::path::PathBuf {
     app_dir().join("session.txt")
 }
 
-pub fn save_session(st: &BrowserState) {
-    let mut out = String::new();
-    for t in st.tabs.iter().take(50) {
+fn clean_field(s: &str) -> String {
+    s.replace(['\n', '\r', '\t'], " ")
+}
+
+fn allowed_url(url: &str) -> bool {
+    url.starts_with("http://")
+        || url.starts_with("https://")
+        || url.starts_with("brust://")
+        || url.starts_with("file://")
+}
+
+/// Format v2: `P\turl\ttitle\tpinned\tsleeping\tlast_active` per tab + `ACTIVE\tN`.
+pub fn encode_session(st: &BrowserState) -> String {
+    let mut out = String::from("#v2\n");
+    for t in st.tabs.iter().take(MAX_TABS) {
         // ponytail: cap 50 tabs; raise if real tab model exists
-        let u = t.url.replace(['\n', '\r', '\t'], " ");
-        let title = t.title.replace(['\n', '\r', '\t'], " ");
-        out.push_str(&u);
-        out.push('\t');
-        out.push_str(&title);
-        out.push('\n');
+        out.push_str(&format!(
+            "P\t{}\t{}\t{}\t{}\t{}\n",
+            clean_field(&t.url),
+            clean_field(&t.title),
+            u8::from(t.pinned),
+            u8::from(t.sleeping),
+            t.last_active
+        ));
     }
     out.push_str(&format!(
         "ACTIVE\t{}\n",
         st.active.min(st.tabs.len().saturating_sub(1))
     ));
-    let path = session_file();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension("txt.tmp");
-    if std::fs::write(&tmp, out).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    out
 }
 
-pub fn load_session() -> Option<BrowserState> {
-    let text = std::fs::read_to_string(session_file()).ok()?;
+/// Baca v2 atau format lama (`url\ttitle`). Semua field dibatasi/disanitasi.
+pub fn decode_session(text: &str) -> Option<BrowserState> {
     let mut tabs: Vec<Tab> = Vec::new();
     let mut active: usize = 0;
-    for line in text.lines().take(60) {
-        // ponytail: cap 60 lines; matches save cap
+    for line in text.lines().take(MAX_TABS + 4) {
         if let Some(a) = line.strip_prefix("ACTIVE\t") {
             active = a.trim().parse().unwrap_or(0);
             continue;
         }
-        if line.trim().is_empty() {
+        if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
-        let mut parts = line.splitn(2, '\t');
-        let url = parts.next().unwrap_or("").trim().to_string();
-        let title = parts.next().unwrap_or("").trim().to_string();
-        if url.is_empty() {
+        let mut parts = line.split('\t');
+        let first = parts.next().unwrap_or("").trim();
+        let (url, title, pinned, sleeping, last_active) = if first == "P" {
+            let url = parts.next().unwrap_or("").trim().to_string();
+            let title = parts.next().unwrap_or("").trim().to_string();
+            let pinned = parts.next().map(|v| v.trim() == "1").unwrap_or(false);
+            let sleeping = parts.next().map(|v| v.trim() == "1").unwrap_or(false);
+            let last_active = parts.next().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+            (url, title, pinned, sleeping, last_active)
+        } else {
+            // format lama: url\ttitle
+            let title = parts.next().unwrap_or("").trim().to_string();
+            (first.to_string(), title, false, false, 0)
+        };
+        if url.is_empty() || !allowed_url(&url) {
             continue;
         }
         let title = if title.is_empty() {
@@ -68,17 +87,14 @@ pub fn load_session() -> Option<BrowserState> {
         } else {
             title.chars().take(120).collect()
         };
-        let url = if url.starts_with("http://")
-            || url.starts_with("https://")
-            || url.starts_with("brust://")
-            || url.starts_with("file://")
-        {
-            url
-        } else {
-            continue;
-        };
-        tabs.push(Tab { url, title });
-        if tabs.len() >= 50 {
+        tabs.push(Tab {
+            url,
+            title,
+            pinned,
+            sleeping,
+            last_active,
+        });
+        if tabs.len() >= MAX_TABS {
             break;
         }
     }
@@ -88,7 +104,33 @@ pub fn load_session() -> Option<BrowserState> {
     if active >= tabs.len() {
         active = tabs.len() - 1;
     }
+    // Lazy restore: hanya tab aktif yang dimuat; tab lain dorman sampai diklik.
+    let now = now_secs();
+    for (i, tab) in tabs.iter_mut().enumerate() {
+        if i == active {
+            tab.sleeping = false;
+            tab.last_active = now;
+        } else {
+            tab.sleeping = true;
+        }
+    }
     Some(BrowserState { tabs, active })
+}
+
+pub fn save_session(st: &BrowserState) {
+    let path = session_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("txt.tmp");
+    if std::fs::write(&tmp, encode_session(st)).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+pub fn load_session() -> Option<BrowserState> {
+    let text = std::fs::read_to_string(session_file()).ok()?;
+    decode_session(&text)
 }
 
 pub fn store_load_js() -> String {
@@ -110,4 +152,87 @@ pub fn store_load_js() -> String {
     js.push_str(&parts.join(","));
     js.push_str("});}catch(e){}");
     js
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> BrowserState {
+        BrowserState {
+            tabs: vec![
+                Tab {
+                    url: "https://one.example/x".into(),
+                    title: "One".into(),
+                    pinned: true,
+                    sleeping: false,
+                    last_active: 111,
+                },
+                Tab {
+                    url: "https://two.example/y".into(),
+                    title: "Two".into(),
+                    pinned: false,
+                    sleeping: false,
+                    last_active: 222,
+                },
+            ],
+            active: 1,
+        }
+    }
+
+    #[test]
+    fn roundtrip_v2_keeps_metadata_and_lazy_marks_background_sleeping() {
+        let text = encode_session(&state());
+        let back = decode_session(&text).expect("session harus valid");
+        assert_eq!(back.active, 1);
+        assert_eq!(back.tabs.len(), 2);
+        assert_eq!(back.tabs[0].url, "https://one.example/x");
+        assert!(back.tabs[0].pinned);
+        // tab background dipulihkan dorman (lazy), tab aktif bangun
+        assert!(back.tabs[0].sleeping);
+        assert!(!back.tabs[1].sleeping);
+        assert!(back.tabs[1].last_active >= 222);
+        assert_eq!(back.tabs[0].last_active, 111);
+    }
+
+    #[test]
+    fn decode_accepts_legacy_format() {
+        let text = "https://legacy.example/\tLegacy\nhttps://b.example\t\nACTIVE\t1\n";
+        let back = decode_session(text).expect("legacy valid");
+        assert_eq!(back.tabs.len(), 2);
+        assert_eq!(back.active, 1);
+        assert_eq!(back.tabs[0].title, "Legacy");
+        assert_eq!(back.tabs[1].title, "b.example");
+        assert!(back.tabs[0].sleeping);
+        assert!(!back.tabs[1].sleeping);
+    }
+
+    #[test]
+    fn decode_rejects_bad_scheme_and_clamps() {
+        let text = "P\tjavascript:alert(1)\tx\t0\t0\t0\nP\thttps://ok.example\tOk\t1\t0\t5\nACTIVE\t99\n";
+        let back = decode_session(text).expect("satu tab valid");
+        assert_eq!(back.tabs.len(), 1);
+        assert_eq!(back.active, 0);
+        assert!(!back.tabs[0].sleeping);
+    }
+
+    #[test]
+    fn encode_caps_tabs_and_sanitizes_newlines() {
+        let mut st = BrowserState::new();
+        for i in 0..80 {
+            st.tabs.push(Tab::new(&format!("https://e{}.example", i), "T\nX"));
+        }
+        st.tabs[0].title = "Bad\r\nTitle\tHere".into();
+        let text = encode_session(&st);
+        let back = decode_session(&text).expect("valid");
+        assert!(back.tabs.len() <= MAX_TABS);
+        assert!(!text.contains("Bad\n"));
+        assert_eq!(back.tabs[0].title, "Bad  Title Here");
+    }
+
+    #[test]
+    fn decode_rejects_empty() {
+        assert!(decode_session("").is_none());
+        assert!(decode_session("#v2\nACTIVE\t0\n").is_none());
+    }
 }

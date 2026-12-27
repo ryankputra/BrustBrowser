@@ -15,6 +15,11 @@
     .tab.active{background:var(--bg);color:var(--text);box-shadow:0 -1px 0 var(--bg)}
     .tab:hover{background:#2a2a2f;color:var(--text)}
     .tab.closing{opacity:0;transform:translateY(6px)}
+    .tab.pinned{box-shadow:0 0 0 1px #fb542b inset}
+    .tab.sleeping{opacity:.55}
+    .tab-menu{position:fixed;z-index:9999;background:#1f1f23;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px;min-width:140px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+    .tab-menu .tm-item{padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px;white-space:nowrap}
+    .tab-menu .tm-item:hover{background:#3a2a28;color:#fff}
     .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 auto}
     .tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
     .tab-close{width:18px;height:18px;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;line-height:1}
@@ -318,6 +323,15 @@
           <button class="toggle on" id="setMem" aria-pressed="true"></button>
         </div>
         <div class="row">
+          <div class="rt"><div class="t">Tidurkan tab otomatis</div><div class="d">Selalu aktif, 15/30/60 menit, atau mati</div></div>
+          <select class="sel" id="setSleep">
+            <option value="0">Mati</option>
+            <option value="15">15 menit</option>
+            <option value="30" selected>30 menit</option>
+            <option value="60">60 menit</option>
+          </select>
+        </div>
+        <div class="row">
           <div class="rt"><div class="t">Hapus data browsing</div><div class="d">Bersihkan cache/cookie sesi browsing</div></div>
           <button class="go" id="setClear" style="background:#3a3a40;border:1px solid #555">Bersihkan</button>
         </div>
@@ -386,11 +400,12 @@
     const lock = document.getElementById('lock');
     const tabsEl = document.getElementById('tabs');
     const loadbar = document.getElementById('loadbar');
-    let tabs = [{url:'brust://home', title:'Beranda'}];
+    let tabs = [{url:'brust://home', title:'Beranda', pinned:false, sleeping:false}];
     let active = 0;
     let zoom = 100;
     let shieldOn = true;
     let memSaver = true;
+    let sleepMinutes = 30;
     let downloads = [];
     let hydrated = false;
     const APP_VERSION = '0.1.0';
@@ -410,7 +425,8 @@
         shield: !!shieldOn,
         mem: !!memSaver,
         home: (() => { try { return localStorage.getItem('brust_home') || 'google'; } catch(e) { return 'google'; } })(),
-        updateUrl: getUpdateUrl()
+        updateUrl: getUpdateUrl(),
+        sleep: sleepMinutes
       };
     }
     let privateMode = false;
@@ -446,12 +462,45 @@
     function setLoading(on) { if (on) loadbar.classList.add('on'); else loadbar.classList.remove('on'); }
     window.__setLoading = setLoading;
 
+    function setSleep(min) {
+      sleepMinutes = min;
+      const sel = document.getElementById('setSleep');
+      if (sel) sel.value = String(min);
+      try { localStorage.setItem('brust_sleep', String(min)); } catch(e) {}
+      send('sleep:' + min);
+      persistStore('settings', currentSettings());
+    }
+
+    function openTabMenu(i, x, y) {
+      closeTabMenu();
+      const t = tabs[i] || {};
+      const m = document.createElement('div');
+      m.id = 'tabMenu';
+      m.className = 'tab-menu';
+      const pin = document.createElement('div');
+      pin.className = 'tm-item';
+      pin.textContent = t.pinned ? 'Lepas sematan' : 'Sematkan';
+      pin.addEventListener('click', () => { send('pin:' + i); closeTabMenu(); });
+      m.appendChild(pin);
+      if (i !== active && !t.pinned) {
+        const sl = document.createElement('div');
+        sl.className = 'tm-item';
+        sl.textContent = 'Tidurkan tab';
+        sl.addEventListener('click', () => { send('sleep-tab:' + i); closeTabMenu(); });
+        m.appendChild(sl);
+      }
+      document.body.appendChild(m);
+      m.style.left = Math.max(4, Math.min(x, window.innerWidth - 160)) + 'px';
+      m.style.top = Math.max(4, Math.min(y, window.innerHeight - 80)) + 'px';
+    }
+    function closeTabMenu() { const m = document.getElementById('tabMenu'); if (m) m.remove(); }
+
     function renderTabs() {
       tabsEl.innerHTML = '';
       tabs.forEach((t, i) => {
         const el = document.createElement('div');
-        el.className = 'tab' + (i === active ? ' active' : '');
-        el.title = t.url || '';
+        el.className = 'tab' + (i === active ? ' active' : '') + (t.pinned ? ' pinned' : '') + (t.sleeping ? ' sleeping' : '');
+        el.title = t.sleeping ? 'Tab tidur - klik untuk memuat ulang' : (t.url || '');
         el.innerHTML = '<span class="dot"></span><span class="tab-title"></span><button class="tab-close" title="Tutup" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>';
         el.querySelector('.tab-title').textContent = t.title || 'Tab';
         el.addEventListener('click', (e) => {
@@ -464,11 +513,17 @@
           el.classList.add('closing');
           setTimeout(() => send('close:' + i), 90);
         });
+        el.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          openTabMenu(i, e.clientX, e.clientY);
+        });
         tabsEl.appendChild(el);
       });
     }
     window.__setTabs = (newTabs, newActive) => {
-      if (Array.isArray(newTabs) && newTabs.length) tabs = newTabs;
+      if (Array.isArray(newTabs) && newTabs.length) {
+        tabs = newTabs.map(t => ({url:t.url||'', title:t.title||'Tab', pinned:!!t.pinned, sleeping:!!t.sleeping}));
+      }
       if (typeof newActive === 'number') active = newActive;
       if (active >= tabs.length) active = tabs.length - 1;
       renderTabs();
@@ -848,6 +903,7 @@
           if (typeof s.settings.zoom === 'number') { zoom = s.settings.zoom; document.getElementById('zoomVal').textContent=zoom+'%'; document.getElementById('setZoomVal').textContent=zoom+'%'; send('zoom:' + zoom); }
           if (typeof s.settings.shield === 'boolean') { setShield(s.settings.shield); }
           if (typeof s.settings.mem === 'boolean') { setMem(s.settings.mem); }
+          if (typeof s.settings.sleep === 'number') { setSleep(s.settings.sleep); }
           if (s.settings.home) { try { localStorage.setItem('brust_home', s.settings.home); } catch(e){} const sel = document.getElementById('setHome'); if (sel) sel.value = s.settings.home; }
           if (typeof s.settings.updateUrl === 'string') { try { localStorage.setItem('brust_update_url', s.settings.updateUrl); } catch(e){} const iu = document.getElementById('updateUrlInput'); if (iu) iu.value = s.settings.updateUrl; }
         }
@@ -905,7 +961,7 @@
       if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); send('forward'); }
       if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); send('reload'); }
       if (e.key === 'F5') { e.preventDefault(); send('reload'); }
-      if (e.key === 'Escape') { closeMenu(); closeSettings(); closeAbout(); closeHistory(); closeBookmarks(); closeDownloads(); closeFind(); }
+      if (e.key === 'Escape') { closeMenu(); closeSettings(); closeAbout(); closeHistory(); closeBookmarks(); closeDownloads(); closeFind(); closeTabMenu(); }
     });
 
     // restore persisted settings
@@ -915,6 +971,7 @@
       const mm = localStorage.getItem('brust_mem'); if (mm === '0') setMem(false); else setMem(true);
       const hm = localStorage.getItem('brust_home') || 'google';
       const sel = document.getElementById('setHome'); if (sel) sel.value = hm;
+      const sl = parseInt(localStorage.getItem('brust_sleep')||'30', 10); if (sl>=0 && sl<=1440) setSleep(sl);
     } catch(e) { setShield(true); setMem(true); }
 
     renderTabs();
@@ -923,5 +980,6 @@
   </script>
 </body>
 </html>
+
 
 
