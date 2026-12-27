@@ -10,13 +10,16 @@
     html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.2 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
     .wrap{height:100%;display:flex;flex-direction:column}
     .tabs{height:38px;display:flex;align-items:end;gap:6px;padding:6px 10px 0;background:#141417;border-bottom:1px solid var(--line)}
-    .tab{max-width:220px;min-width:90px;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg2);color:var(--muted);border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;user-select:none;cursor:pointer;transition:background .18s ease,color .18s ease,opacity .18s ease,transform .18s ease;animation:tabIn .18s ease}
-    @keyframes tabIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    .tab.active{background:var(--bg);color:var(--text);box-shadow:0 -1px 0 var(--bg)}
+    .tab{max-width:220px;min-width:90px;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg2);color:var(--muted);border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;user-select:none;cursor:pointer;transition:background .18s cubic-bezier(.22,1,.36,1),color .16s ease,opacity .16s ease,transform .16s cubic-bezier(.22,1,.36,1),border-color .16s ease;will-change:transform,opacity}
+    .tab.tab-new{animation:tabIn .18s cubic-bezier(.22,1,.36,1)}
+    @keyframes tabIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+    .tab.active{background:var(--bg);color:var(--text);border-color:#4b4b55;box-shadow:0 -1px 0 var(--bg)}
     .tab:hover{background:#2a2a2f;color:var(--text)}
-    .tab.closing{opacity:0;transform:translateY(6px)}
+    .tab.closing{opacity:0;transform:translateY(5px);pointer-events:none}
     .tab.pinned{box-shadow:0 0 0 1px #fb542b inset}
     .tab.sleeping{opacity:.55}
+    .tab .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 auto;opacity:.45;transform:scale(.82);transition:opacity .16s ease,transform .18s cubic-bezier(.22,1,.36,1)}
+    .tab.active .dot{opacity:1;transform:scale(1)}
     .tab-menu{position:fixed;z-index:9999;background:#1f1f23;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px;min-width:140px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
     .tab-menu .tm-item{padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px;white-space:nowrap}
     .tab-menu .tm-item:hover{background:#3a2a28;color:#fff}
@@ -58,7 +61,8 @@
     .loadbar .fill{height:100%;width:35%;background:linear-gradient(90deg,transparent, #ff8a5c, var(--accent), #ff8a5c, transparent);border-radius:2px;animation:loadslide 1s ease-in-out infinite}
     @keyframes loadslide{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
     /* menu */
-    .menu-btn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;transition:background .15s ease,color .15s ease}
+    .menu-btn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;position:relative;transition:background .15s ease,color .15s ease}
+    .menu-btn.has-update::after{content:'';position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}
     .menu-btn:hover{background:var(--bg3);color:var(--text)}
     .menu-btn svg{width:16px;height:16px;display:block}
     .backdrop{position:fixed;top:88px;left:0;right:0;bottom:0;background:transparent;display:none;z-index:50}
@@ -315,6 +319,10 @@
           <select class="sel" id="setHome"><option value="google" selected>Google</option><option value="newtab">Halaman tab baru</option></select>
         </div>
         <div class="row">
+          <div class="rt"><div class="t">Tema tampilan</div><div class="d">Pilih mode gelap atau terang</div></div>
+          <select class="sel" id="setTheme"><option value="dark" selected>Gelap</option><option value="light">Terang</option></select>
+        </div>
+        <div class="row">
           <div class="rt"><div class="t">Shield iklan & tracker</div><div class="d">Blokir domain iklan/tracker umum</div></div>
           <button class="toggle on" id="setShield" aria-pressed="true"></button>
         </div>
@@ -406,11 +414,12 @@
     let shieldOn = true;
     let memSaver = true;
     let sleepMinutes = 30;
+    let theme = 'dark';
     let downloads = [];
     let hydrated = false;
     const APP_VERSION = '0.1.0';
     let updateInfo = null;
-    const DEFAULT_UPDATE_URL = '';
+    const DEFAULT_UPDATE_URL = 'https://raw.githubusercontent.com/ryankputra/BrustBrowser/master/update.json';
 
     function persistStore(name, value) {
       if (!hydrated) return;
@@ -426,7 +435,8 @@
         mem: !!memSaver,
         home: (() => { try { return localStorage.getItem('brust_home') || 'google'; } catch(e) { return 'google'; } })(),
         updateUrl: getUpdateUrl(),
-        sleep: sleepMinutes
+        sleep: sleepMinutes,
+        theme: theme
       };
     }
     let privateMode = false;
@@ -471,6 +481,16 @@
       persistStore('settings', currentSettings());
     }
 
+    function setTheme(t) {
+      theme = t === 'light' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', theme);
+      const sel = document.getElementById('setTheme');
+      if (sel) sel.value = theme;
+      try { localStorage.setItem('brust_theme', theme); } catch(e) {}
+      send('theme:' + theme);
+      persistStore('settings', currentSettings());
+    }
+
     function openTabMenu(i, x, y) {
       closeTabMenu();
       const t = tabs[i] || {};
@@ -495,30 +515,49 @@
     }
     function closeTabMenu() { const m = document.getElementById('tabMenu'); if (m) m.remove(); }
 
-    function renderTabs() {
-      tabsEl.innerHTML = '';
-      tabs.forEach((t, i) => {
-        const el = document.createElement('div');
-        el.className = 'tab' + (i === active ? ' active' : '') + (t.pinned ? ' pinned' : '') + (t.sleeping ? ' sleeping' : '');
-        el.title = t.sleeping ? 'Tab tidur - klik untuk memuat ulang' : (t.url || '');
-        el.innerHTML = '<span class="dot"></span><span class="tab-title"></span><button class="tab-close" title="Tutup" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>';
-        el.querySelector('.tab-title').textContent = t.title || 'Tab';
-        el.addEventListener('click', (e) => {
-          if (e.target.closest('.tab-close')) return;
-          if (i === active) return;
-          send('switch:' + i);
-        });
-        el.querySelector('.tab-close').addEventListener('click', (e) => {
-          e.stopPropagation();
-          el.classList.add('closing');
-          setTimeout(() => send('close:' + i), 90);
-        });
-        el.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          openTabMenu(i, e.clientX, e.clientY);
-        });
-        tabsEl.appendChild(el);
+    function syncTabEl(el, t, i) {
+      el.className = 'tab' + (i === active ? ' active' : '') + (t.pinned ? ' pinned' : '') + (t.sleeping ? ' sleeping' : '');
+      el.title = t.sleeping ? 'Tab tidur - klik untuk memuat ulang' : (t.url || '');
+      const titleEl = el.querySelector('.tab-title');
+      if (titleEl && titleEl.textContent !== (t.title || 'Tab')) titleEl.textContent = t.title || 'Tab';
+      el.dataset.idx = String(i);
+    }
+    function makeTabEl(t, i) {
+      const el = document.createElement('div');
+      el.innerHTML = '<span class="dot"></span><span class="tab-title"></span><button class="tab-close" title="Tutup" aria-label="Tutup tab"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4 4 12"/></svg></button>';
+      syncTabEl(el, t, i);
+      el.classList.add('tab-new');
+      el.addEventListener('animationend', () => el.classList.remove('tab-new'), { once: true });
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.tab-close')) return;
+        const idx = Number(el.dataset.idx);
+        if (idx === active) return;
+        // Optimistic highlight agar perpindahan tab terasa instan & halus
+        active = idx;
+        tabs.forEach((tt, j) => { const node = tabsEl.children[j]; if (node) syncTabEl(node, tt, j); });
+        if (tabs[idx]) setUrl(tabs[idx].url);
+        send('switch:' + idx);
       });
+      el.querySelector('.tab-close').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(el.dataset.idx);
+        el.classList.add('closing');
+        setTimeout(() => send('close:' + idx), 110);
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openTabMenu(Number(el.dataset.idx), e.clientX, e.clientY);
+      });
+      return el;
+    }
+    function renderTabs() {
+      const existing = tabsEl.children;
+      if (existing.length === tabs.length) {
+        for (let i = 0; i < tabs.length; i++) syncTabEl(existing[i], tabs[i], i);
+        return;
+      }
+      tabsEl.innerHTML = '';
+      tabs.forEach((t, i) => tabsEl.appendChild(makeTabEl(t, i)));
     }
     window.__setTabs = (newTabs, newActive) => {
       if (Array.isArray(newTabs) && newTabs.length) {
@@ -757,6 +796,10 @@
       persistStore('settings', currentSettings());
       toast('Beranda disimpan');
     });
+    document.getElementById('setTheme').addEventListener('change', (e) => {
+      setTheme(e.target.value);
+      toast(theme === 'light' ? 'Tema terang aktif' : 'Tema gelap aktif');
+    });
 
     // update
     function normVer(v) { return String(v||'').trim().replace(/^v/i,''); }
@@ -773,7 +816,13 @@
       updateInfo = info;
       const b = document.getElementById('updateBanner');
       const t = document.getElementById('updateText');
-      if (!info) { b.classList.remove('show'); return; }
+      const mb = document.getElementById('menuBtn');
+      if (!info) {
+        b.classList.remove('show');
+        if (mb) mb.classList.remove('has-update');
+        send('banner:close');
+        return;
+      }
       t.textContent = '';
       t.append('Pembaruan tersedia: ');
       const bver = document.createElement('b');
@@ -782,6 +831,8 @@
       t.append(' (saat ini v' + APP_VERSION + ').');
       if (info.notes) { t.append(' ' + String(info.notes).slice(0, 120)); }
       b.classList.add('show');
+      if (mb) mb.classList.add('has-update');
+      send('banner:open');
     }
     function setUpdateStatus(msg) {
       const el = document.getElementById('updateStatus');
@@ -795,7 +846,7 @@
         const info = { version: latest, url: dl, notes: (m && m.notes) || '' };
         showUpdateBanner(info);
         setUpdateStatus('Versi baru tersedia: v' + latest + '. ' + (sourceLabel||''));
-        if (manual) toast('Pembaruan v' + latest + ' tersedia');
+        toast('Pembaruan Brust v' + latest + ' tersedia!');
         return true;
       }
       showUpdateBanner(null);
@@ -831,6 +882,7 @@
     });
     document.getElementById('updateDismissBtn').addEventListener('click', () => {
       document.getElementById('updateBanner').classList.remove('show');
+      send('banner:close');
     });
     document.getElementById('checkUpdateBtn').addEventListener('click', () => checkForUpdate(true));
     document.getElementById('updateUrlInput').addEventListener('change', (e) => {
@@ -904,6 +956,7 @@
           if (typeof s.settings.shield === 'boolean') { setShield(s.settings.shield); }
           if (typeof s.settings.mem === 'boolean') { setMem(s.settings.mem); }
           if (typeof s.settings.sleep === 'number') { setSleep(s.settings.sleep); }
+          if (s.settings.theme === 'light' || s.settings.theme === 'dark') { setTheme(s.settings.theme); }
           if (s.settings.home) { try { localStorage.setItem('brust_home', s.settings.home); } catch(e){} const sel = document.getElementById('setHome'); if (sel) sel.value = s.settings.home; }
           if (typeof s.settings.updateUrl === 'string') { try { localStorage.setItem('brust_update_url', s.settings.updateUrl); } catch(e){} const iu = document.getElementById('updateUrlInput'); if (iu) iu.value = s.settings.updateUrl; }
         }
@@ -973,6 +1026,7 @@
       const hm = localStorage.getItem('brust_home') || 'google';
       const sel = document.getElementById('setHome'); if (sel) sel.value = hm;
       const sl = parseInt(localStorage.getItem('brust_sleep')||'30', 10); if (sl>=0 && sl<=1440) setSleep(sl);
+      const th = localStorage.getItem('brust_theme') || 'dark'; setTheme(th);
     } catch(e) { setShield(true); setMem(true); }
 
     renderTabs();

@@ -17,9 +17,9 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
-use wry::{Rect, WebViewBuilder};
+use wry::{Rect, WebContext, WebViewBuilder};
 #[cfg(target_os = "windows")]
-use wry::WebViewExtWindows;
+use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
 
 #[cfg(target_os = "windows")]
 use webview2_com::{
@@ -86,6 +86,94 @@ fn is_blocked(url: &str) -> bool {
     })
 }
 
+const DEFAULT_UPDATE_URL: &str =
+    "https://raw.githubusercontent.com/ryankputra/BrustBrowser/master/update.json";
+const BANNER_HEIGHT: f64 = 44.0;
+const LOW_MEM_ARGS: &str = "--disable-features=msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-background-networking --renderer-process-limit=2 --disk-cache-size=52428800 --js-flags=--max-old-space-size=256";
+
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+extern "system" {
+    fn LoadImageW(
+        hinst: isize,
+        name: *const u16,
+        img_type: u32,
+        cx: i32,
+        cy: i32,
+        fu_load: u32,
+    ) -> isize;
+    fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    fn SetClassLongPtrW(hwnd: isize, index: i32, new_long: isize) -> isize;
+    fn GetSystemMetrics(index: i32) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "shell32")]
+extern "system" {
+    fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+fn apply_taskbar_icon(window: &tao::window::Window) {
+    use std::os::windows::ffi::OsStrExt;
+    use tao::platform::windows::WindowExtWindows;
+    const IMAGE_ICON: u32 = 1;
+    const LR_LOADFROMFILE: u32 = 0x0010;
+    const WM_SETICON: u32 = 0x0080;
+    const ICON_SMALL: usize = 0;
+    const ICON_BIG: usize = 1;
+    const GCLP_HICON: i32 = -14;
+    const GCLP_HICONSM: i32 = -34;
+    const SM_CXICON: i32 = 11;
+    const SM_CYICON: i32 = 12;
+    const SM_CXSMICON: i32 = 49;
+    const SM_CYSMICON: i32 = 50;
+
+    unsafe {
+        let aumid: Vec<u16> = std::ffi::OsStr::new("RyStudio.BrustBrowser")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let _ = SetCurrentProcessExplicitAppUserModelID(aumid.as_ptr());
+
+        let ico_path = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("brust.ico")))
+            .filter(|p| p.exists())
+            .or_else(|| {
+                let p = store_file("brust.ico");
+                p.exists().then_some(p)
+            });
+        let Some(ico_path) = ico_path else { return };
+        let wide: Vec<u16> = ico_path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let hwnd = window.hwnd();
+        let big = LoadImageW(
+            0,
+            wide.as_ptr(),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXICON),
+            GetSystemMetrics(SM_CYICON),
+            LR_LOADFROMFILE,
+        );
+        let small = LoadImageW(
+            0,
+            wide.as_ptr(),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_LOADFROMFILE,
+        );
+        if big != 0 {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG, big);
+            SetClassLongPtrW(hwnd, GCLP_HICON, big);
+        }
+        if small != 0 {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small);
+            SetClassLongPtrW(hwnd, GCLP_HICONSM, small);
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 static NEXT_DL_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -109,6 +197,8 @@ fn main() -> wry::Result<()> {
     };
 
     let window = Arc::new(window);
+    #[cfg(target_os = "windows")]
+    apply_taskbar_icon(&window);
     let bar_height: f64 = 88.0;
 
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
@@ -124,15 +214,25 @@ fn main() -> wry::Result<()> {
     let state = Arc::new(Mutex::new(load_session().unwrap_or_else(BrowserState::new)));
     let init_url = lock_state(&state).active_url();
     let shield_on = Arc::new(AtomicBool::new(true));
+    let light_mode = Arc::new(AtomicBool::new(false));
     let menu_open = Arc::new(AtomicBool::new(false));
+    let banner_open = Arc::new(AtomicBool::new(false));
     // Kebijakan tidur tab otomatis (menit); 0 = mati. Default 30 menit.
     let sleep_minutes = Arc::new(AtomicU64::new(30));
 
-    let content = WebViewBuilder::new_as_child(&window)
+    let mut web_context = WebContext::new(Some(data_dir()));
+
+    let mut content_builder = WebViewBuilder::new_as_child(&window)
+        .with_web_context(&mut web_context)
         .with_html(HOME_HTML)
         .with_bounds(content_bounds)
         .with_initialization_script(AD_HIDE_JS)
-        .with_devtools(true)
+        .with_devtools(true);
+    #[cfg(target_os = "windows")]
+    {
+        content_builder = content_builder.with_additional_browser_args(LOW_MEM_ARGS);
+    }
+    let content = content_builder
         .with_navigation_handler({
             let state = state.clone();
             let proxy = proxy.clone();
@@ -232,9 +332,15 @@ fn main() -> wry::Result<()> {
 
     let proxy_for_bar = proxy.clone();
     let bar_html = BAR_HTML.to_string();
-    let bar = WebViewBuilder::new_as_child(&window)
+    let mut bar_builder = WebViewBuilder::new_as_child(&window)
+        .with_web_context(&mut web_context)
         .with_html(bar_html)
-        .with_bounds(bar_bounds)
+        .with_bounds(bar_bounds);
+    #[cfg(target_os = "windows")]
+    {
+        bar_builder = bar_builder.with_additional_browser_args(LOW_MEM_ARGS);
+    }
+    let bar = bar_builder
         .with_ipc_handler(move |req: wry::http::Request<String>| {
             let body = req.body().to_string();
             if let Some(rest) = body.strip_prefix("persist:") {
@@ -269,6 +375,17 @@ fn main() -> wry::Result<()> {
         let _ = content.load_url(&init_url);
     }
 
+    let load_home_with_theme = |c: &wry::WebView, lm: &AtomicBool| {
+        let _ = c.evaluate_script(&load_home_js());
+        let mode = if lm.load(Ordering::Relaxed) {
+            "light"
+        } else {
+            "dark"
+        };
+        let js = format!("window.__setTheme&&window.__setTheme({});", js_str(mode));
+        let _ = c.evaluate_script(&js);
+    };
+
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let mut exiting = false;
@@ -289,18 +406,24 @@ fn main() -> wry::Result<()> {
                 ..
             } => {
                 let size = new_size.to_logical::<f64>(window.scale_factor());
+                let cur_bar_h = bar_height
+                    + if banner_open.load(Ordering::Relaxed) {
+                        BANNER_HEIGHT
+                    } else {
+                        0.0
+                    };
                 let bh = if menu_open.load(Ordering::Relaxed) {
                     size.height
                 } else {
-                    bar_height
+                    cur_bar_h
                 };
                 let _ = bar.set_bounds(Rect {
                     position: LogicalPosition::new(0.0, 0.0).into(),
                     size: LogicalSize::new(size.width, bh).into(),
                 });
                 let _ = content.set_bounds(Rect {
-                    position: LogicalPosition::new(0.0, bar_height).into(),
-                    size: LogicalSize::new(size.width, (size.height - bar_height).max(0.0)).into(),
+                    position: LogicalPosition::new(0.0, cur_bar_h).into(),
+                    size: LogicalSize::new(size.width, (size.height - cur_bar_h).max(0.0)).into(),
                 });
             }
             Event::UserEvent(cmd) => match cmd {
@@ -351,7 +474,7 @@ fn main() -> wry::Result<()> {
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
                     if u == HOME_URL {
-                        let _ = content.evaluate_script(&load_home_js());
+                        load_home_with_theme(&content, &light_mode);
                         let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                     } else {
                         let _ = content.load_url(&u);
@@ -383,7 +506,7 @@ fn main() -> wry::Result<()> {
                     let js = format!("window.__setUrl && window.__setUrl({});", js_str(&home));
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
-                    let _ = content.evaluate_script(&load_home_js());
+                    load_home_with_theme(&content, &light_mode);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                 }
                 UiCmd::NewTab => {
@@ -399,7 +522,7 @@ fn main() -> wry::Result<()> {
                     let js = format!("window.__setUrl && window.__setUrl({});", js_str(&home));
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
-                    let _ = content.evaluate_script(&load_home_js());
+                    load_home_with_theme(&content, &light_mode);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                 }
                 UiCmd::SwitchTab(idx) => {
@@ -424,7 +547,7 @@ fn main() -> wry::Result<()> {
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
                     if url == HOME_URL {
-                        let _ = content.evaluate_script(&load_home_js());
+                        load_home_with_theme(&content, &light_mode);
                         let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                     } else {
                         let _ = content.load_url(&url);
@@ -458,7 +581,7 @@ fn main() -> wry::Result<()> {
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
                     if url == HOME_URL {
-                        let _ = content.evaluate_script(&load_home_js());
+                        load_home_with_theme(&content, &light_mode);
                         let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                     } else {
                         let _ = content.load_url(&url);
@@ -498,7 +621,16 @@ fn main() -> wry::Result<()> {
                     shield_on.store(on, Ordering::Relaxed);
                 }
                 UiCmd::MemSaver(_on) => {
-                    // memory saver state kept in UI; low-mem WebView2 is default build mode
+                    // memory saver state kept in UI; low-mem WebView2 flags are active
+                }
+                UiCmd::Theme(t) => {
+                    let is_light = t == "light";
+                    light_mode.store(is_light, Ordering::Relaxed);
+                    let js = format!(
+                        "window.__setTheme&&window.__setTheme({});",
+                        js_str(if is_light { "light" } else { "dark" })
+                    );
+                    let _ = content.evaluate_script(&js);
                 }
                 UiCmd::ClearData => {
                     let _ = content.evaluate_script("try{localStorage.clear();sessionStorage.clear();}catch(e){}; try{caches&&caches.keys().then(ks=>ks.forEach(k=>caches.delete(k)));}catch(e){};");
@@ -517,7 +649,7 @@ fn main() -> wry::Result<()> {
                     let js = format!("window.__setUrl && window.__setUrl({});", js_str(&home));
                     let _ = bar.evaluate_script(&js);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
-                    let _ = content.evaluate_script(&load_home_js());
+                    load_home_with_theme(&content, &light_mode);
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(false);");
                 }
                 UiCmd::OpenDownloads => {
@@ -544,10 +676,53 @@ fn main() -> wry::Result<()> {
                 }
                 UiCmd::MenuClose => {
                     menu_open.store(false, Ordering::Relaxed);
+                    let cur_bar_h = bar_height
+                        + if banner_open.load(Ordering::Relaxed) {
+                            BANNER_HEIGHT
+                        } else {
+                            0.0
+                        };
                     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
                     let _ = bar.set_bounds(Rect {
                         position: LogicalPosition::new(0.0, 0.0).into(),
-                        size: LogicalSize::new(size.width, bar_height).into(),
+                        size: LogicalSize::new(size.width, cur_bar_h).into(),
+                    });
+                }
+                UiCmd::BannerOpen => {
+                    banner_open.store(true, Ordering::Relaxed);
+                    let cur_bar_h = bar_height + BANNER_HEIGHT;
+                    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+                    let bh = if menu_open.load(Ordering::Relaxed) {
+                        size.height
+                    } else {
+                        cur_bar_h
+                    };
+                    let _ = bar.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, 0.0).into(),
+                        size: LogicalSize::new(size.width, bh).into(),
+                    });
+                    let _ = content.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, cur_bar_h).into(),
+                        size: LogicalSize::new(size.width, (size.height - cur_bar_h).max(0.0))
+                            .into(),
+                    });
+                }
+                UiCmd::BannerClose => {
+                    banner_open.store(false, Ordering::Relaxed);
+                    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+                    let bh = if menu_open.load(Ordering::Relaxed) {
+                        size.height
+                    } else {
+                        bar_height
+                    };
+                    let _ = bar.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, 0.0).into(),
+                        size: LogicalSize::new(size.width, bh).into(),
+                    });
+                    let _ = content.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, bar_height).into(),
+                        size: LogicalSize::new(size.width, (size.height - bar_height).max(0.0))
+                            .into(),
                     });
                 }
                 UiCmd::Inspect => {
@@ -583,12 +758,15 @@ fn main() -> wry::Result<()> {
                                 )));
                             }
                         }
-                        // remote manifest URL from settings.json
+                        // remote manifest URL from settings.json (fallback ke DEFAULT_UPDATE_URL)
                         let settings_path = store_file("settings.json");
-                        let remote = std::fs::read_to_string(&settings_path)
+                        let mut remote = std::fs::read_to_string(&settings_path)
                             .ok()
                             .map(|s| pick_json_string(&s, "updateUrl"))
                             .unwrap_or_default();
+                        if remote.trim().is_empty() {
+                            remote = DEFAULT_UPDATE_URL.to_string();
+                        }
                         if remote.trim().is_empty() {
                             let _ = proxy2.send_event(UiCmd::UpdateManifest(
                                 "STATUS:URL pembaruan belum diatur. Isi URL manifest di Setelan."

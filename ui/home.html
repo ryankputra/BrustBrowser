@@ -7,7 +7,22 @@
 <style>
   :root{--bg:#141417;--bg2:#1e1f24;--card:#23242a;--card2:#2a2c33;--line:#34363d;--text:#f3f4f6;--muted:#a7adb7;--accent:#fb542b;--accent2:#ff7a45;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;min-height:100%;background:radial-gradient(1000px 420px at 50% -8%, #3a1f18 0%, transparent 62%),var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  html,body{margin:0;min-height:100%;background:radial-gradient(1000px 420px at 50% -8%, #3a1f18 0%, transparent 62%),var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;transition:background .2s ease,color .2s ease}
+  html[data-theme="light"]{--bg:#f5f6f8;--bg2:#ffffff;--card:#ffffff;--card2:#eef0f4;--line:#d6dbe3;--text:#181a1f;--muted:#5c6370;--accent:#fb542b;--accent2:#ff7a45}
+  html[data-theme="light"] body{background:radial-gradient(1000px 420px at 50% -8%, rgba(251,84,43,.14) 0%, transparent 62%),var(--bg)}
+  html[data-theme="light"] .clock{color:#3c424d}
+  html[data-theme="light"] #q::placeholder{color:#868d9a}
+  html[data-theme="light"] .iconbtn{color:#5c6370}
+  html[data-theme="light"] .iconbtn:hover{background:#eceff4;color:#181a1f}
+  html[data-theme="light"] .chip{background:#ffffff;color:#2e333c;border-color:var(--line)}
+  html[data-theme="light"] .chip:hover,html[data-theme="light"] .chip:focus-visible{background:#f0f2f6;border-color:#b8c0cc}
+  html[data-theme="light"] .q{background:#ffffff}
+  html[data-theme="light"] .qi{background:#f3f4f6}
+  html[data-theme="light"] .q:hover .qi,html[data-theme="light"] .q:focus-visible .qi{background:#ffe9e2}
+  html[data-theme="light"] .pill{background:#ffffff;color:var(--muted)}
+  html[data-theme="light"] .pill b{color:#181a1f}
+  html[data-theme="light"] kbd{background:#e9ecf1;border-color:#cdd3dc;color:#2e333c}
+  html[data-theme="light"] .footer b{color:#181a1f}
   body{overflow-x:hidden}
   .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 18px 24px;animation:fadeIn .35s ease;position:relative}
   @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
@@ -154,6 +169,10 @@
     const msToNextMin = (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 50;
     tickTimer = setTimeout(tick, Math.max(1000, msToNextMin));
   }
+  window.__setTheme = function(t){
+    const mode = t === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', mode);
+  };
   document.addEventListener('visibilitychange', tick);
   tick();
   syncClear();
