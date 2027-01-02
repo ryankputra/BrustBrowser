@@ -316,6 +316,7 @@ mod tests {
         assert!(matches!(parse_cmd("new-tab"), Some(UiCmd::NewTab)));
         assert!(matches!(parse_cmd("switch:2"), Some(UiCmd::SwitchTab(2))));
         assert!(matches!(parse_cmd("check-update"), Some(UiCmd::CheckUpdate)));
+        assert!(matches!(parse_cmd("reload"), Some(UiCmd::Reload)));
     }
 
     #[test]

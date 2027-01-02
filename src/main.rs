@@ -587,7 +587,18 @@ fn main() -> wry::Result<()> {
                 }
                 UiCmd::Reload => {
                     let _ = bar.evaluate_script("window.__setLoading&&window.__setLoading(true);");
-                    let _ = content.evaluate_script("location.reload()");
+                    #[cfg(target_os = "windows")]
+                    {
+                        // Use the WebView2 navigation API rather than page JavaScript. This
+                        // also works on pages that restrict script execution or replace globals.
+                        if let Ok(core) = unsafe { content.controller().CoreWebView2() } {
+                            let _ = unsafe { core.Reload() };
+                        }
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        let _ = content.evaluate_script("location.reload()");
+                    }
                 }
                 UiCmd::Home => {
                     let home = HOME_URL.to_string();
@@ -631,7 +642,9 @@ fn main() -> wry::Result<()> {
                             return;
                         }
                         st.active = idx;
+                        // Activating a tab wakes it: sleeping is cleared, URL kept for reload.
                         let woke = st.tabs[idx].sleeping;
+                        st.tabs[idx].sleeping = false;
                         st.touch_active();
                         let u = st.tabs[idx].url.clone();
                         let _ = bar.evaluate_script(&st.push_state_js());
